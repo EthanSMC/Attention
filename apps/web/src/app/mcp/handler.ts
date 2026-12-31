@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { resolveCloudPrincipal, type CloudPrincipal } from "../../server/cloud-credentials";
 import { getWebDatabase } from "../../server/db";
 import { createAttentionMcpServer } from "../../server/mcp-tool-adapter";
-import { oauthResourceMetadataUrl } from "../../server/oauth-resources";
+import { oauthResourceMetadataUrl, publicWebOrigin } from "../../server/oauth-resources";
 import { recordAttentionToolAuditBestEffort } from "../../server/attention-tool-audit";
 import {
   consumeMcpRequestBudget,
@@ -155,7 +155,9 @@ export async function handleMcpRequest(
       after(() => recordAttentionToolAuditBestEffort(db, input));
     },
     requestId: crypto.randomUUID(),
-    serviceOrigin: new URL(boundedRequest.url).origin,
+    // Original-link routes are on the public site. A standalone server may
+    // see its private container address even for a public HTTPS request.
+    serviceOrigin: publicWebOrigin(boundedRequest),
     scopes: principal.scopes,
     revalidate: async () => {
       const current = await dependencies.principalResolver(boundedRequest, "attention-mcp");
