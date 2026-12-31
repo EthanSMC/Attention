@@ -20,6 +20,7 @@ CODES={"body","verification","blocked","login","changed","missing","identity","u
        "incomplete_selection","selection_rejected","unavailable","incomplete"}
 NUMERIC={"http","articleResponses","verifyResponses","navs","chars","paragraphs","controls","blocks"}
 NUMERIC.update({"refusedMain","otherOrigin","otherPath","postNavigation"})
+NUMERIC.update({"widgetRequests","widgetResponses","widgetFailures","blockedResources"})
 FLAGS={"manual","painted","stable","matched","closedDuringView"}
 FLAGS.update({"officialSecurity","inApp","nonWeb","thirdParty","gatePage"})
 STOP={"verification","blocked","login","identity","unexpected_navigation"}
@@ -91,7 +92,7 @@ async def run(mode):
     rows=verified(mode)
     # These are the publisher's own verification widget origins. Only the
     # owner-facing guest may load their static UI. No automated interaction.
-    if mode=="owner":WX.update({"ssl.captcha.qq.com","t.captcha.qq.com","captcha.gtimg.com"})
+    if mode=="owner":WX.update({"ssl.captcha.qq.com","t.captcha.qq.com","captcha.gtimg.com","turing.captcha.qcloud.com"})
     broker=Broker(wx_only=True)
     channel=BASE/"bridge/connect.sock"
     screen=BASE/"display/screen.sock"
@@ -134,7 +135,12 @@ async def run(mode):
                 if not confirmed:
                     # Stop new navigation immediately on cancellation even
                     # if the publisher window fails to shut down cleanly.
-                    report({"key":key,"reason":"verification","manual":True,"chars":0})
+                    row={"key":key,"reason":"verification","manual":True,"chars":0}
+                    with contextlib.suppress(TimeoutError,ValueError,KeyError,OSError):
+                        note=await read(2)
+                        if isinstance(note,dict) and note.get("kind")=="stopped_view" and note.get("reason")=="verification":
+                            row=safe_outcome(note,key)
+                    report(row)
                     report({"kind":"complete","attempts":1,"body":0,"skipped":4,
                             "operator":True,"traffic":broker.connections})
                     return

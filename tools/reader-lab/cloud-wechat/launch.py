@@ -64,7 +64,8 @@ def validate_output(v):
                     "invalid_paragraphs","incomplete_selection","selection_rejected","unavailable","incomplete"))
         require(set(v)<={"key","reason","http","articleResponses","verifyResponses","navs","chars","paragraphs",
             "controls","blocks","manual","painted","stable","matched","refusedMain","otherOrigin","otherPath",
-            "postNavigation","closedDuringView","officialSecurity","inApp","nonWeb","thirdParty","gatePage"} and all(type(x) in (int,bool)
+            "postNavigation","closedDuringView","officialSecurity","inApp","nonWeb","thirdParty","gatePage",
+            "widgetRequests","widgetResponses","widgetFailures","blockedResources"} and all(type(x) in (int,bool)
                 and 0<=x<=100000 for k,x in v.items() if k not in ("key","reason")))
     return v
 

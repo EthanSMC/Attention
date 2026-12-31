@@ -19,6 +19,7 @@ const send=notice=>process.stdout.write(JSON.stringify(notice)+"\n");
 const receive=async()=>{const msg=await input.next();if(msg.done||msg.value.length>5500)throw Error("packet");return JSON.parse(msg.value);};
 const mode=process.argv[2];
 const simulated=mode==="rehearsal";
+const widgetHosts=new Set(["ssl.captcha.qq.com","t.captcha.qq.com","captcha.gtimg.com","turing.captcha.qcloud.com"]);
 let tunnel,ctx,browser,desktop;
 async function setup(){
   if(process.getuid()===0||Object.keys(networkInterfaces()).some(i=>i!=="lo"))throw Error("namespace");
@@ -44,7 +45,7 @@ async function setup(){
   await ctx.routeWebSocket("**/*",ws=>ws.close());
 }
 const failure=(key,reason,extra={})=>({key,reason,chars:0,...extra});
-async function holder(p,key){
+async function holder(p,key,stats){
   if(mode!=="owner"||!p||desktop)return false;
   send({kind:"verify_gate",key});
   const permit=await receive();
@@ -57,6 +58,10 @@ async function holder(p,key){
   if(String(ready[0]??"").trim()!=="viewer_ready")return false;
   send({kind:"owner_view",key});
   const msg=await receive();
+  if(msg.op!=="checked"){
+    // Only counters cross this boundary, never widget content or user input.
+    send({kind:"stopped_view",key,...stats,reason:"verification",chars:0});
+  }
   desktop.kill();
   await Promise.race([once(desktop,"exit"),pause(1600)]);
   desktop=undefined;
@@ -114,7 +119,8 @@ async function observe(row,index,allowOwner){
   const page=await ctx.newPage();
   const data={http:0,articleResponses:0,verifyResponses:0,navs:0,manual:false,painted:false,
     refusedMain:0,otherOrigin:0,otherPath:0,closedDuringView:false,postNavigation:0,
-    officialSecurity:false,inApp:false,nonWeb:false,thirdParty:false,gatePage:false};
+    officialSecurity:false,inApp:false,nonWeb:false,thirdParty:false,gatePage:false,
+    widgetRequests:0,widgetResponses:0,widgetFailures:0,blockedResources:0};
   const result=reason=>failure(key,reason,{...data});
   let reason=null,challenge=false,operator=false;
   const freeze=r=>{
@@ -134,7 +140,7 @@ async function observe(row,index,allowOwner){
       if(req.frame().page()!==page||u.protocol!=="https:"||u.username||u.password||u.port)return await r.abort();
       if(simulated)return req.url()===url&&req.resourceType()==="document"?
         await r.fulfill({contentType:"text/html; charset=utf-8",body:demoHtml(index)}):await r.abort();
-      if(["ssl.captcha.qq.com","t.captcha.qq.com","captcha.gtimg.com"].includes(u.hostname)&&
+      if(widgetHosts.has(u.hostname)&&
         (!allowOwner||!challenge&&!operator))return await r.abort();
       if(req.isNavigationRequest()&&req.frame()===page.mainFrame()){
         if(reason||!navRule({target:u.href,source:url,manual:operator,method:req.method(),attempts:data.navs}).allow)
@@ -146,8 +152,13 @@ async function observe(row,index,allowOwner){
     }catch{await r.abort().catch(()=>{});}
   };
   await ctx.route("**/*",routeGuard);
+  page.on("requestfailed",req=>{
+    if(widgetHosts.has(new URL(req.url()).hostname))data.widgetFailures++;
+    if(req.failure()?.errorText==="net::ERR_BLOCKED_BY_CLIENT")data.blockedResources++;
+  });
   page.on("request",q=>{
     try{
+      if(widgetHosts.has(new URL(q.url()).hostname))data.widgetRequests++;
       if(q.resourceType()!=="document"||q.frame()!==page.mainFrame())return;
       data.navs++;
       const rule=navRule({target:q.url(),source:url,manual:operator,method:q.method(),
@@ -174,6 +185,7 @@ async function observe(row,index,allowOwner){
   });
   page.on("response",r=>{
     try{
+      if(widgetHosts.has(new URL(r.url()).hostname))data.widgetResponses++;
       if(r.request().resourceType()!=="document"||r.frame()!==page.mainFrame())return;
       const kind=classify(r.url(),url,operator);
       data.http=r.status();
@@ -199,7 +211,7 @@ async function observe(row,index,allowOwner){
     if(preview.reason==="verification"||challenge){
       if(!allowOwner||preview.reason!=="verification")return result("verification");
       operator=true;data.manual=true;
-      const done=await holder(page,key);
+      const done=await holder(page,key,data);
       data.closedDuringView=page.isClosed();
       if(!done)return result(terminal(reason)?reason:"verification");
       operator=false;

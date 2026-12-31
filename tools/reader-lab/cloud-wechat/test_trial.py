@@ -40,7 +40,7 @@ class Trial(unittest.TestCase):
         tape=[{"kind":"standby"},{"kind":"before","key":"B08"},{"kind":"verify_gate","key":"B08"},
             {"kind":"owner_view","key":"B08"}]
         proc=MagicMock()
-        proc.stdout.readline=AsyncMock(side_effect=[trial.wire(m) for m in tape])
+        proc.stdout.readline=AsyncMock(side_effect=[*(trial.wire(m) for m in tape),TimeoutError()])
         proc.stdin.drain=AsyncMock()
         proc.returncode=0
         broker=MagicMock();broker.connections=2;broker.serve=AsyncMock(return_value=MagicMock())
@@ -56,7 +56,7 @@ class Trial(unittest.TestCase):
             asyncio.run(trial.run("owner"))
         self.assertEqual(output[1],{"key":"B08","reason":"verification","manual":True,"chars":0})
         self.assertEqual(output[-1]["skipped"],4)
-        self.assertEqual(proc.stdout.readline.await_count,4)
+        self.assertEqual(proc.stdout.readline.await_count,5)
         self.assertEqual(proc.stdin.write.call_args.args[0],trial.wire({"op":"abort"}))
 
     def test_official_origins_only(self):
