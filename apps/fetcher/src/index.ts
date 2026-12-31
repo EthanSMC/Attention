@@ -10,6 +10,9 @@ import { safeFetch } from "./safe-fetch.js";
 import { readDocument, type BrowserReader } from "./read-document.js";
 import { withBrowserAdmission, type BrowserAdmission } from "./browser-reader.js";
 import {readerStartupOptions} from "./admission-coordinator.js";
+import type { EvidenceWindows } from "@attention/content-reader";
+import { ReaderLearning } from "./hl/engine.js";
+import { History } from "./hl/store.js";
 
 const DEFAULT_MAX_CONCURRENCY = 16;
 const DEFAULT_MAX_QUEUE = 32;
@@ -24,7 +27,8 @@ const envSchema = z.object({
   FETCHER_PORT: z.coerce.number().int().min(1).max(65_535).default(4100),
   FETCHER_QUEUE_TIMEOUT_MS: z.coerce.number().int().min(50).max(8_000)
     .default(DEFAULT_QUEUE_TIMEOUT_MS),
-  FETCHER_SHARED_SECRET: z.string().min(32)
+  FETCHER_SHARED_SECRET: z.string().min(32),
+  ATTENTION_HL_MODE: z.enum(["off", "shadow", "auto"]).default("off")
 });
 
 const requestSchema = z.object({
@@ -191,6 +195,7 @@ class CapacityLimiter {
 }
 
 export interface FetcherAppOptions {
+  learning?: ReaderLearning;
   fetchOperation?: typeof safeFetch;
   browser?: BrowserReader | null;
   browserAdmission?: BrowserAdmission | null;
@@ -209,6 +214,17 @@ export function createApp(sharedSecret: string, options: FetcherAppOptions = {})
   const fetchOperation = options.fetchOperation ?? safeFetch;
 
   app.get("/health", (context) => context.json({ status: "ok" }));
+  app.get("/v1/hl/status", context => {
+    context.header("Cache-Control", "no-store");
+    if (!isAuthorized(context.req.header("authorization"), sharedSecret)) {
+      return context.json({ error: { code: "unauthorized" } }, 401);
+    }
+    try {
+      return context.json(options.learning?.status() ?? { mode: "off" });
+    } catch {
+      return context.json({ error: { code: "hl_unavailable" } }, 503);
+    }
+  });
 
   app.post("/v1/read", async (context) => {
     context.header("Cache-Control", "no-store");
@@ -239,9 +255,12 @@ export function createApp(sharedSecret: string, options: FetcherAppOptions = {})
       if (!parsed.success) return context.json({error: {code: "invalid_request"}}, 400);
       const browser = options.browser ? withBrowserAdmission(options.browser, options.browserAdmission ?? null,
         context.req.header("x-reader-admission"), parsed.data) : null;
-      return context.json(await readDocument({...parsed.data, signal}, {
+      let windows: EvidenceWindows | undefined;
+      const result = await readDocument({...parsed.data, signal}, {
         staticRead: fetchOperation, browser, now: Date.now,
-      }));
+        ...(options.learning && { observe: (value: EvidenceWindows) => { windows = value; } }),
+      });
+      return context.json(options.learning?.apply(parsed.data.sourceKind, result, windows) ?? result);
     } finally { clearTimeout(timer); release(); }
   });
 
@@ -316,8 +335,13 @@ export function createApp(sharedSecret: string, options: FetcherAppOptions = {})
 
 if (process.env.NODE_ENV !== "test") {
   const env = envSchema.parse(process.env);
+  const mode = env.ATTENTION_HL_MODE;
+  const learning = mode === "off" ? undefined :
+    new ReaderLearning(new History(process.env.ATTENTION_HL_DB || "/var/lib/attention-hl/reader.db"),
+      mode, undefined, undefined, undefined, process.env.ATTENTION_HL_CODING === "deepseek");
   serve({
     fetch: createApp(env.FETCHER_SHARED_SECRET, {
+      ...(learning && { learning }),
       ...readerStartupOptions(process.env),
       maxConcurrency: env.FETCHER_MAX_CONCURRENCY,
       maxQueue: env.FETCHER_MAX_QUEUE,

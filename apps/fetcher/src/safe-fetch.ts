@@ -10,6 +10,7 @@ import { isPublicAddress } from "./ip-policy.js";
 import { isWechatVerificationRedirect } from "./verification-redirect.js";
 import {
   assertNoHttpsDowngrade,
+  isNoteErrorRedirect,
   parseAndValidateUrl,
   type SourceKind
 } from "./url-policy.js";
@@ -280,6 +281,11 @@ async function fetchPinned(
           }
           const next = parseAndValidateUrl(redirectTarget.toString(), sourceKind);
           assertNoHttpsDowngrade(current, next);
+          if (mode === "resolve" && sourceKind === "xiaohongshu" && isNoteErrorRedirect(current, next)) {
+            // Keep the URL we actually requested, including its public share parameters.
+            // Body reads must still observe the actual platform response.
+            return { finalUrl: current.toString(), redirects, status: response.status };
+          }
           current = next;
           continue;
         }

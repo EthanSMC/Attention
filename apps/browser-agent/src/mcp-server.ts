@@ -3,6 +3,8 @@ import { z } from "zod";
 import { BrowserErrorCodeSchema, BrowserOpenInputSchema, BrowserTaskError, BrowserTaskInputSchema, BrowserTaskResultSchema } from "./contracts.js";
 import type { BrowserTaskManager } from "./task-manager.js";
 
+const graphemes = new Intl.Segmenter("zh", { granularity: "grapheme" });
+
 const pagedResult = BrowserTaskResultSchema.extend({
   evidence_offset: z.number().int().nonnegative().optional(),
   evidence_total_chars: z.number().int().nonnegative().optional(),
@@ -56,10 +58,16 @@ export function createBrowserMcpServer(manager: BrowserTaskManager): McpServer {
     const result = await manager.read({ task_id: input.task_id });
     if (!result.evidence) return result;
     if (input.expected_sha256 && input.expected_sha256 !== result.evidence.sha256) throw new BrowserTaskError("source_changed");
-    const total = result.evidence.text.length;
+    const body = result.evidence.text;
+    const total = body.length;
     if (input.offset > total) throw new BrowserTaskError("invalid_request");
-    const end = Math.min(total, input.offset + 12_000);
-    return { ...result, evidence: { ...result.evidence, text: result.evidence.text.slice(input.offset, end) },
+    const segments = graphemes.segment(body);
+    if (input.offset < total && segments.containing(input.offset)?.index !== input.offset) {
+      throw new BrowserTaskError("invalid_request");
+    }
+    const end = segments.containing(input.offset + 12_000)?.index ?? total;
+    if (end === input.offset && end < total) throw new BrowserTaskError("invalid_request");
+    return { ...result, evidence: { ...result.evidence, text: body.slice(input.offset, end) },
       evidence_offset: input.offset, evidence_total_chars: total, next_offset: end < total ? end : null };
   }));
   for (const action of ["status", "show", "scroll", "close"] as const) {

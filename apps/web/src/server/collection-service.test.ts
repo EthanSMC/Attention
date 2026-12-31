@@ -1,5 +1,6 @@
 import {
   identifyGenericWeb,
+  identifyWechatOfficialArticle,
   identifyXiaohongshu,
 } from "@attention/collector";
 import { describe, expect, it } from "vitest";
@@ -35,6 +36,14 @@ describe("collection enrichment response", () => {
 });
 
 describe("collection candidate outbound URL", () => {
+  it("keeps the public article sn for navigation only", () => {
+    const stable = "https://mp.weixin.qq.com/s?__biz=Fixture%3D&mid=123&idx=1";
+    const link = stable + "&sn=" + "a".repeat(32);
+    const identity = identifyWechatOfficialArticle(link)!;
+    expect(identity.normalizedUrl).toBe(stable);
+    expect(selectCandidateOutboundUrl(identity, link + "&scene=2&from=timeline#heading")).toBe(link);
+  });
+
   it("keeps Xiaohongshu access parameters while identity remains query-free", () => {
     const observedUrl =
       "https://www.xiaohongshu.com/discovery/item/64abcdef1234" +
@@ -52,7 +61,7 @@ describe("collection candidate outbound URL", () => {
     );
   });
 
-  it("uses normalized identity for non-Xiaohongshu sources", () => {
+  it("uses normalized identity for generic websites", () => {
     const observedUrl = "https://Example.com/article?utm_source=share";
     const identity = identifyGenericWeb(observedUrl);
 

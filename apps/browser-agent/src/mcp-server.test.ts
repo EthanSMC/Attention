@@ -61,3 +61,21 @@ it("does not expose verification page evidence or exception details", async () =
   expect(result.structuredContent).toMatchObject({ status: "needs_user_verification" });
   expect(JSON.stringify(result)).not.toContain("secret");
 });
+
+it("preserves a whole emoji at the page edge and returns lossless offsets", async () => {
+  const { call, setText } = await fixture();
+  const text = "甲".repeat(11_999) + "👩‍🔬" + "尾段修正";
+  setText(text);
+  const open = await call("attention_browser_open_collection", { grant: "a".repeat(64) });
+  const input = { task_id: open.structuredContent!.task_id };
+  const first = (await call("attention_browser_read_article", input)).structuredContent!;
+  const part = first.evidence as { text: string; sha256: string };
+  expect(first.next_offset).toBe(11_999);
+  const second = await call("attention_browser_read_article", {
+    ...input, offset: first.next_offset, expected_sha256: part.sha256,
+  });
+  expect(second.structuredContent?.next_offset).toBeNull();
+  expect(part.text + (second.structuredContent!.evidence as { text: string }).text).toBe(text);
+  const split = await call("attention_browser_read_article", { ...input, offset: 12000, expected_sha256: part.sha256 });
+  expect(split.structuredContent).toMatchObject({ error: { code: "invalid_request" } });
+});

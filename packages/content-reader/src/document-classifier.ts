@@ -5,7 +5,10 @@ import type {
 } from "@attention/content-reader-contracts";
 import { parseHTML } from "linkedom/worker";
 
-import { extractDocumentWithDetails } from "./document-extractor.js";
+import { extractDocumentWithDetails, metadataValue, parsedDocument, safeDate } from "./document-extractor.js";
+import { evidenceText, MAX_DOCUMENT_TEXT, type EvidenceWindows, type WindowObserver } from "./evidence-text.js";
+import { platformTarget } from "./platform-target.js";
+import { readPlatformPage } from "./platform-dom.js";
 
 export interface DocumentEvidence {
   author: string | null;
@@ -21,6 +24,7 @@ export interface DocumentEvidence {
 
 export interface ClassifyDocumentInput {
   finalUrl: string;
+  requestedUrl?: string;
   html: string;
   sourceKind: SourceKind;
   status: number;
@@ -37,8 +41,7 @@ function statusFailure(status: number): ReadFailureCode | null {
   return "reader_unsupported";
 }
 
-function challengeCode(html: string, hasReadableArticle: boolean): ReadFailureCode | null {
-  const { document } = parseHTML(html);
+function challengeCode(document: Document, hasReadableArticle: boolean): ReadFailureCode | null {
   const gateControl = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
     .find((control) => {
       for (let ancestor: HTMLElement | null = control; ancestor; ancestor = ancestor.parentElement) {
@@ -121,8 +124,52 @@ function isDynamicShell(html: string): boolean {
     document.querySelector("script[src], script[type='module']") !== null;
 }
 
-export function classifyDocument(input: ClassifyDocumentInput): DocumentEvidence {
-  const extracted = extractDocumentWithDetails(input.html);
+function platformDate(value: string | null): Date | null {
+  if (!value) return null;
+  const match = /^(\d{4})[年./-](\d{1,2})[月./-](\d{1,2})日?(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+[\p{Script=Han}]+)?$/u.exec(value);
+  if (!match) return null;
+  const [, y, m, day, h = "0", min = "0", sec = "0"] = match;
+  const stamp = Date.UTC(Number(y), Number(m) - 1, Number(day), Number(h), Number(min), Number(sec));
+  const check = new Date(stamp);
+  if (check.getUTCFullYear() !== Number(y) || check.getUTCMonth() !== Number(m) - 1 ||
+      check.getUTCDate() !== Number(day) || Number(h) > 23 || Number(min) > 59 || Number(sec) > 59) return null;
+  return safeDate(new Date(stamp - 8 * 3_600_000).toISOString());
+}
+
+function refusal(code: ReadFailureCode): DocumentEvidence {
+  return { kind: "blocked", code, extractionMethod: "none", text: null, truncated: false,
+    title: null, author: null, description: null, publishedAt: null };
+}
+
+export function classifyDocument(input: ClassifyDocumentInput, observe?: WindowObserver): DocumentEvidence {
+  const target = platformTarget(input.finalUrl, input.sourceKind, input.requestedUrl);
+  if (target) {
+    const http = statusFailure(input.status);
+    if (http) return refusal(http);
+    if ("code" in target) return refusal(target.code);
+    const document = parsedDocument(input.html);
+    const page = readPlatformPage(target, document);
+    const gate = challengeCode(document, Boolean(page.text));
+    if (gate) return refusal(gate);
+    if (page.code && page.code !== "evidence_insufficient" && page.code !== "render_required") {
+      return refusal(page.code);
+    }
+    const title = page.title ?? metadataValue(document, ["og:title", "twitter:title"]);
+    const author = page.author ?? metadataValue(document, ["author", "article:author"]);
+    const publishedAt = platformDate(page.date) ??
+      safeDate(metadataValue(document, ["article:published_time", "datepublished", "publishdate"]));
+    const metadata = { title, author, publishedAt, description: null };
+    if (!page.text) {
+      const present = Boolean(title || author || publishedAt);
+      return { ...metadata, kind: present ? "metadata_only" : "empty", code: page.code,
+        extractionMethod: present ? "metadata" : "none", text: null, truncated: false };
+    }
+    return { ...metadata, kind: "article", code: null, extractionMethod: "semantic_html",
+      text: evidenceText(page.text, "zh", observe), truncated: page.text.length > MAX_DOCUMENT_TEXT };
+  }
+  // Never expose a candidate body until every access and consistency check passed.
+  let windows: EvidenceWindows | undefined;
+  const extracted = extractDocumentWithDetails(input.html, observe ? value => { windows = value; } : undefined);
   const base = {
     author: extracted.author,
     description: extracted.description,
@@ -141,7 +188,7 @@ export function classifyDocument(input: ClassifyDocumentInput): DocumentEvidence
     };
   }
 
-  const pageBlock = challengeCode(input.html, Boolean(extracted.hasArticleEvidence && extracted.visibleText));
+  const pageBlock = challengeCode(parseHTML(input.html).document, Boolean(extracted.hasArticleEvidence && extracted.visibleText));
   if (pageBlock) {
     return {
       ...base,
@@ -165,6 +212,7 @@ export function classifyDocument(input: ClassifyDocumentInput): DocumentEvidence
   }
 
   if (extracted.text && extracted.hasArticleEvidence) {
+    if (windows) observe?.(windows);
     return {
       ...base,
       code: null,

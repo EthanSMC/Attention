@@ -125,8 +125,17 @@ export async function runRenderer(start: Extract<Frame, {kind: "start"}>, reques
       mainPage.on("download", download => {void download.cancel();});
       mainPage.on("dialog", dialog => {void dialog.dismiss();});
       const response = await mainPage.goto(start.url, {waitUntil: "domcontentloaded", timeout: 50_000});
-      // Stop waiting when semantic content exists; short bounded settle for empty apps.
-      await mainPage.waitForFunction(() => Boolean(document.querySelector("article, main, [itemprop='articleBody']")?.textContent?.trim()), undefined, {timeout: 5_000})
+      // A platform's outer <main> often holds recommendations before the actual article renders.
+      await mainPage.waitForFunction(kind => {
+        const selector = kind === "wechat_official_article"
+          ? "#js_content, .rich_media_content, #js_image_desc, .weui-msg, .page_msg"
+          : kind === "xiaohongshu"
+            ? "#detail-desc, .note-content .desc, .note-content .note-text, .login-modal, .verify-mask"
+            : "article, main, [itemprop='articleBody']";
+        return [...document.querySelectorAll<HTMLElement>(selector)].some(node =>
+          node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden" &&
+          getComputedStyle(node).opacity !== "0" && Boolean(node.innerText.trim()));
+      }, start.sourceKind, {timeout: 5_000})
         .catch(() => undefined);
       signal.throwIfAborted();
       return FrameSchema.parse({kind: "complete", html: await mainPage.content(), finalUrl: mainPage.url(), status: response?.status() ?? 200}) as Extract<Frame, {kind: "complete"}>;

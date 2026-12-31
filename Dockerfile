@@ -38,6 +38,7 @@ FROM source AS service-build
 RUN pnpm --filter @attention/auth build \
     && pnpm --filter @attention/worker build \
     && pnpm --filter @attention/fetcher build \
+    && pnpm --filter @attention/fetcher exec esbuild src/hl/cli.ts --bundle --platform=node --format=cjs --target=node24 --outfile=dist/hl.cjs \
     && pnpm --filter @attention/wechat-adapter build \
     && pnpm --filter @attention/db build
 
@@ -68,7 +69,9 @@ CMD ["node", "index.js"]
 FROM runtime AS fetcher
 ENV FETCHER_HOST=0.0.0.0
 ENV FETCHER_PORT=4100
+RUN mkdir -p /var/lib/attention-hl && chown node:node /var/lib/attention-hl && chmod 0700 /var/lib/attention-hl
 COPY --from=service-build --chown=node:node /workspace/apps/fetcher/dist/index.cjs ./index.cjs
+COPY --from=service-build --chown=node:node /workspace/apps/fetcher/dist/hl.cjs ./hl.cjs
 USER node
 EXPOSE 4100
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

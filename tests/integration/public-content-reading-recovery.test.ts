@@ -113,6 +113,14 @@ it("anonymous diagnostics return only classification, method and length, and req
   expect(await checkPublicReader(["--url", context.outboundUrl], staticRead)).toEqual({status: "ready", classification: "article", method: ["static"], length: 49});
 });
 
+it("uses the note adapter in the anonymous diagnostic without printing the public share or body", async () => {
+  const finalUrl = "https://www.xiaohongshu.com/explore/abc123?xsec_token=synthetic";
+  const staticRead = vi.fn(async () => ({body: '<div id="detail-desc">杭州散步。</div>', finalUrl, status: 200, redirects: []}));
+  const result = await checkPublicReader(["--url", finalUrl], staticRead);
+  expect(staticRead).toHaveBeenCalledWith(finalUrl, "xiaohongshu", "read", expect.anything());
+  expect(result).toEqual({status: "ready", classification: "article", method: ["static"], length: 5});
+});
+
 describe.skipIf(!process.env.TEST_READER_DATABASE_URL)("isolated owned Core → read → model → conditional commit → Bridge fact", () => {
   let db: DatabaseHandle;
   beforeAll(async () => {db = createDatabase(process.env.TEST_READER_DATABASE_URL!); await migrateDatabase(db.db);}, 120_000);

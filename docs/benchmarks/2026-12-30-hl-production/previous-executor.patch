@@ -1,0 +1,42 @@
+--- program.ts
++++ previous-executor.ts
+@@ -109,39 +109,6 @@
+     start: i === 0 ? 0 : ceil(s.start + inset),
+     end: i === ranges.length - 1 ? body.length : floor(s.end - inset),
+   }));
+-  // A uniform cut can discard the very kind of evidence we are trying to
+-  // recover. In that case move the cut to slack on another edge instead.
+-  const protectedSpans = signals.filter(s => s.covered);
+-  if (protectedSpans.some(s => !covers(s, spans))) {
+-    const adjusted = ranges.map(s => ({ ...s }));
+-    const edges: { index: number; left: boolean; room: number }[] = [];
+-    for (const [index, r] of ranges.entries()) {
+-      const keep = protectedSpans.filter(s => covers(s, [r]));
+-      const center = (r.start + r.end) / 2;
+-      const left = Math.min(center - 150, ...keep.map(s => s.start));
+-      const right = Math.max(center + 150, ...keep.map(s => s.end));
+-      if (index !== 0) edges.push({ index, left: true, room: Math.max(0, floor(left) - r.start) });
+-      if (index + 1 < ranges.length) edges.push({ index, left: false, room: Math.max(0, r.end - ceil(right)) });
+-    }
+-    let remaining = cost;
+-    edges.sort((a, b) => a.room - b.room);
+-    for (const [i, edge] of edges.entries()) {
+-      if (remaining <= 0) break;
+-      const cut = Math.min(edge.room, Math.ceil(remaining / (edges.length - i)));
+-      if (!cut) continue;
+-      const span = adjusted[edge.index]!;
+-      if (edge.left) {
+-        const start = ceil(span.start + cut);
+-        remaining -= start - span.start;
+-        span.start = start;
+-      } else {
+-        const end = floor(span.end - cut);
+-        remaining -= span.end - end;
+-        span.end = end;
+-      }
+-    }
+-    if (remaining <= 0) spans.splice(0, spans.length, ...adjusted);
+-  }
+   if (spans.some((s, i) => {
+     const r = ranges[i]!;
+     const middle = (r.start + r.end) / 2;

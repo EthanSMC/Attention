@@ -1,0 +1,14 @@
+[Unit]
+Description=Attention restricted browser activation
+
+[Socket]
+ListenStream=/run/attention-owner-browser.sock
+SocketUser=@OWNER_USER@
+SocketGroup=@OWNER_USER@
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

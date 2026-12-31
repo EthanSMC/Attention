@@ -87,6 +87,27 @@ export function normalizeWechatOfficialArticle(input: UrlInput): string | null {
   return articleIdentity(url)?.normalizedUrl ?? null;
 }
 
+/** Long public /s links can carry a per-article sn. Keep it for opening the
+ * selected article only. Tracking, client/session fields and fragments never
+ * travel with it and the deduplication identity stays unchanged. */
+export function buildWechatArticleAccessUrl(input: UrlInput): string | null {
+  const url = parseHttpUrl(input);
+  if (!url || !hostnameIs(url, OFFICIAL_ARTICLE_HOST) || url.port) return null;
+  const article = articleIdentity(url);
+  if (!article) return null;
+  if (url.pathname !== "/s") return article.normalizedUrl;
+
+  const params = url.searchParams;
+  const sn = params.get("sn");
+  if (!sn || !/^[a-f0-9]{32}$/iu.test(sn) ||
+      ["__biz", "mid", "idx", "sn"].some(key => params.getAll(key).length !== 1)) {
+    return article.normalizedUrl;
+  }
+  const access = new URL(article.normalizedUrl);
+  access.searchParams.set("sn", sn);
+  return access.href;
+}
+
 export function identifyWechatOfficialArticle(
   input: UrlInput
 ): AdapterIdentity | null {

@@ -1,0 +1,41 @@
+[Unit]
+Description=Attention owner collection reader
+After=docker.service network-online.target attention-owner-browser.socket
+Wants=network-online.target attention-owner-browser.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@OWNER_USER@
+Group=@OWNER_USER@
+WorkingDirectory=/opt/attention-owner-reader/@RELEASE@
+UMask=0077
+RuntimeDirectory=attention-owner
+RuntimeDirectoryMode=0700
+Environment=ATTENTION_READER_USER=@OWNER_USER@
+Environment=ATTENTION_BROWSER_DIR=/home/@OWNER_USER@/.local/state/attention/@BROWSER_ID@/live-@RELEASE@
+Environment=PYTHONPATH=/opt/attention-owner-reader/@RELEASE@/driver/usr/lib/python3/dist-packages
+Environment=PYTHONNOUSERSITE=1
+LoadCredential=reader:/etc/attention-production/owner-reader.json
+ExecStartPre=+/usr/bin/python3 -I -B /opt/attention-owner-reader/@RELEASE@/resolve-db.py
+ExecStart=/usr/bin/python3 -B -s /opt/attention-owner-reader/@RELEASE@/worker.py
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=24
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+# The database listener does not create namespaces or launch a browser.
+ReadOnlyPaths=/proc /sys
+ProtectControlGroups=true
+LockPersonality=true
+MemoryHigh=1320M
+MemoryMax=1810M
+MemorySwapMax=0
+CPUQuota=105%
+TasksMax=265
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

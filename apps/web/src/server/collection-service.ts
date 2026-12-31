@@ -7,6 +7,7 @@ import {
 
 import type { SessionPrincipal } from "@attention/auth";
 import {
+  buildWechatArticleAccessUrl,
   buildXiaohongshuAccessUrl,
   classifySourceUrl,
   extractLinkCandidates,
@@ -53,6 +54,7 @@ import {
 import { z } from "zod";
 
 import { enrichmentResponseFields } from "./content-enrichment-decision";
+import { localDecision, ownedCardColumn, readCard } from "./owner-card";
 
 export { enrichmentResponseFields } from "./content-enrichment-decision";
 
@@ -136,6 +138,9 @@ export function selectCandidateOutboundUrl(
   identity: AdapterIdentity,
   observedUrl: string,
 ): string {
+  if (identity.adapter === "wechat_official_article") {
+    return buildWechatArticleAccessUrl(observedUrl) ?? identity.normalizedUrl;
+  }
   if (identity.adapter !== "xiaohongshu") return identity.normalizedUrl;
   return buildXiaohongshuAccessUrl(observedUrl) ?? identity.normalizedUrl;
 }
@@ -301,7 +306,7 @@ export function validateAgentResolvedPublicUrl(rawUrl: string): string | null {
   return parsed.href;
 }
 
-async function resolveCandidate(rawUrl: string): Promise<ResolvedCandidate | null> {
+async function resolveCandidate(rawUrl: string, db: AttentionDatabase, accountId: string): Promise<ResolvedCandidate | null> {
   let currentUrl = rawUrl;
   let match = classifySourceUrl(currentUrl);
   if (!match) return null;
@@ -334,6 +339,32 @@ async function resolveCandidate(rawUrl: string): Promise<ResolvedCandidate | nul
   const initialMatch = match;
   const initialIdentity =
     match.adapter.identity(rawUrl) ?? genericWebAdapter.identity(rawUrl);
+  // Official direct links already carry the article identity. Resolve a
+  // short link normally, but don't let a verification redirect replace
+  // an owner's valid canonical URL before a collection can even be saved.
+  if (process.env.ATTENTION_OWNER_CARDS === "on" && initialIdentity &&
+      initialMatch.classification.kind === "content" && parsedCurrent.protocol === "https:" &&
+      !parsedCurrent.port && !parsedCurrent.username && !parsedCurrent.password &&
+      ((initialSource === "wechat_official_article" && parsedCurrent.hostname === "mp.weixin.qq.com" &&
+        (/^\/s\/[A-Za-z0-9_-]{20,40}\/?$/u.test(parsedCurrent.pathname) ||
+          (parsedCurrent.pathname === "/s" && ["__biz", "mid", "idx"].every(k => parsedCurrent.searchParams.getAll(k).length === 1) &&
+           /^[A-Za-z0-9+/=_-]{1,128}$/u.test(parsedCurrent.searchParams.get("__biz") ?? "") &&
+           /^\d{1,20}$/u.test(parsedCurrent.searchParams.get("mid") ?? "") && /^\d{1,6}$/u.test(parsedCurrent.searchParams.get("idx") ?? "")))) ||
+       (initialSource === "xiaohongshu" && ["www.xiaohongshu.com", "xiaohongshu.com"].includes(parsedCurrent.hostname) &&
+        /^\/(?:explore|discovery\/item)\/[a-f0-9]{24}\/?$/u.test(parsedCurrent.pathname)))) {
+    const enabled = await db.transaction(async (tx) => {
+      await setAccountContext(tx, accountId);
+      const [decision] = await tx.execute(sql`SELECT attention_cards.local_source(${initialSource}::text) AS enabled`);
+      return decision?.enabled === true;
+    });
+    if (enabled) {
+      const pinned = fallbackDirectCandidate(initialIdentity.normalizedUrl, initialMatch);
+      if (pinned) {
+        const selected = selectCandidateOutboundUrl(initialIdentity, rawUrl);
+        return { ...pinned, observedUrl: selected, selectedUrl: selected, outboundUrl: selected };
+      }
+    }
+  }
   let redirectChain: string[];
   try {
     const resolved = await resolveExternalUrl(currentUrl, initialSource);
@@ -377,17 +408,55 @@ async function resolveCandidate(rawUrl: string): Promise<ResolvedCandidate | nul
   ) {
     throw new CandidateUnsafeError("dangerous_query");
   }
-  // Xiaohongshu can redirect a valid note to its login page. Keep the
-  // original note identity and access parameters for the fallback reader;
-  // a login gate does not invalidate a collection or become its identity.
+  // A login gate does not invalidate the note. Shortlinks lose their note
+  // identity during resolution, but the official login URL retains it in
+  // redirectPath. Recover only a validated public Xiaohongshu note URL.
   if (
     initialSource === "xiaohongshu" &&
-    initialMatch.classification.kind === "content" &&
+    parsedResolved.protocol === "https:" &&
+    parsedResolved.port === "" &&
     (parsedResolved.hostname === "xiaohongshu.com" ||
       parsedResolved.hostname === "www.xiaohongshu.com") &&
     /^\/login\/?$/u.test(parsedResolved.pathname)
   ) {
-    return fallbackDirectCandidate(rawUrl, initialMatch);
+    if (initialMatch.classification.kind === "content") {
+      const fallback = fallbackDirectCandidate(rawUrl, initialMatch);
+      return fallback ? { ...fallback, redirectChain } : null;
+    }
+    if (initialMatch.classification.kind !== "shortlink") return null;
+    const redirectPath = parsedResolved.searchParams.get("redirectPath");
+    if (!redirectPath) return null;
+    const noteUrl = parseHttpUrl(redirectPath.startsWith("/")
+      ? `${parsedResolved.origin}${redirectPath}` : redirectPath);
+    // Parsing rejects credentials and strips only the scheme's default port.
+    if (
+      !noteUrl || !["http:", "https:"].includes(noteUrl.protocol) ||
+      noteUrl.port !== "" ||
+      (noteUrl.hostname !== "xiaohongshu.com" &&
+        noteUrl.hostname !== "www.xiaohongshu.com") ||
+      !/^\/(?:explore|discovery\/item)\/[A-Za-z0-9_-]{6,128}\/?$/u.test(noteUrl.pathname)
+    ) return null;
+    const noteMatch = classifySourceUrl(noteUrl);
+    if (noteMatch?.adapter.id !== "xiaohongshu" ||
+      noteMatch.classification.kind !== "content") return null;
+    if (dangerousForAdapter(noteUrl.href, "xiaohongshu", "content")) {
+      throw new CandidateUnsafeError("dangerous_query");
+    }
+    // The official HTTPS login page can embed an HTTP note URL. Treat it
+    // only as identity metadata; after validation, construct HTTPS access
+    // without requesting the embedded address or relaxing Fetcher policy.
+    noteUrl.protocol = "https:";
+    const fallback = fallbackDirectCandidate(noteUrl.href, noteMatch);
+    if (!fallback) return null;
+    return {
+      ...fallback,
+      aliasIdentities:
+        initialIdentity && initialIdentity.dedupeKey !== fallback.identity.dedupeKey
+          ? [initialIdentity]
+          : [],
+      redirectChain,
+      selectedUrl: rawUrl,
+    };
   }
   if (
     match.classification.kind === "download" ||
@@ -526,6 +595,13 @@ function baseResponse(attempt: InputAttempt) {
   };
 }
 
+async function readerFor(tx: Pick<AttentionDatabase, "select">, id: string) {
+  if (process.env.ATTENTION_OWNER_CARDS !== "on") return null;
+  const [row] = await tx.select({ card: ownedCardColumn() }).from(collections)
+    .where(eq(collections.id, id)).limit(1);
+  return readCard(row?.card);
+}
+
 async function establishedResponse(
   db: AttentionDatabase,
   principal: CollectionPrincipal,
@@ -534,7 +610,7 @@ async function establishedResponse(
   if (!attempt.resultContentId || !attempt.resultCollectionId) {
     throw new Error("terminal_attempt_missing_result");
   }
-  const { collection, content } = await db.transaction(async (tx) => {
+  const { collection, content, reader } = await db.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('app.account_id', ${principal.accountId}, true)`,
     );
@@ -553,7 +629,7 @@ async function establishedResponse(
         ),
       )
       .limit(1);
-    return { collection, content };
+    return { collection, content, reader: collection ? await readerFor(tx, collection.id) : null };
   });
   if (!content || !collection) throw new Error("terminal_attempt_result_missing");
 
@@ -564,7 +640,7 @@ async function establishedResponse(
     .parse(attempt.status);
   return CollectorResponseSchema.parse({
     ...baseResponse(attempt),
-    ...enrichmentResponseFields(content, content.outboundUrl),
+    ...(localDecision(reader) ?? enrichmentResponseFields(content, content.outboundUrl)),
     content_id: content.id,
     collection_id: collection.id,
     content_type: contentType,
@@ -870,7 +946,8 @@ async function establishCollection(
       }
     }
     if (
-      candidate.identity.adapter === "xiaohongshu" &&
+      (candidate.identity.adapter === "xiaohongshu" || candidate.identity.adapter === "wechat_official_article") &&
+      !contentResult.created &&
       candidate.outboundUrl !== candidate.identity.normalizedUrl
     ) {
       await tx
@@ -879,10 +956,24 @@ async function establishCollection(
         .where(
           and(
             eq(contents.id, contentResult.content.id),
-            eq(contents.source, "xiaohongshu"),
+            eq(contents.source, candidate.identity.adapter),
             eq(contents.normalizedUrl, candidate.identity.normalizedUrl),
+            // A later public share can fill a missing sn, never replace a saved one.
+            candidate.identity.adapter === "wechat_official_article"
+              ? eq(contents.outboundUrl, candidate.identity.normalizedUrl)
+              : undefined,
           ),
         );
+    }
+    // A duplicate may arrive without the sn, or another transaction may
+    // already have filled it. Read back the actual link for this identity.
+    let publicReadUrl = candidate.outboundUrl;
+    if (candidate.identity.adapter === "wechat_official_article" && !contentResult.created) {
+      const [stored] = await tx.select({ url: contents.outboundUrl }).from(contents).where(
+        and(eq(contents.id, contentResult.content.id), eq(contents.source, "wechat_official_article"),
+          eq(contents.normalizedUrl, candidate.identity.normalizedUrl)),
+      ).limit(1);
+      if (stored) publicReadUrl = stored.url;
     }
     let collectionResult = await upsertCollectionInTransaction(tx, {
       accountId: principal.accountId,
@@ -1048,7 +1139,11 @@ async function establishCollection(
         .set({ enrichmentStatus: "partial", updatedAt: now })
         .where(eq(contents.id, contentResult.content.id));
     }
-    await tx
+    const reader = await readerFor(tx, collectionResult.collection.id);
+    // WeChat's cloud request can itself hit a challenge. Use the approved
+    // anonymous device instead. For XHS the ordinary public metadata job
+    // can still supply a missing title, without using any account session.
+    if (reader?.site !== "wx") await tx
       .insert(jobs)
       .values({
         idempotencyKey: `content.metadata.v1:${contentResult.content.id}`,
@@ -1076,15 +1171,15 @@ async function establishCollection(
     if (!updatedAttempt) {
       throw new CollectionServiceError("attempt_lease_lost", 409);
     }
-    return { collectionResult, contentResult, status };
+    return { collectionResult, contentResult, status, publicReadUrl, reader };
   });
 
   return CollectorResponseSchema.parse({
     ...baseResponse(attempt),
-    ...enrichmentResponseFields(
+    ...(localDecision(established.reader) ?? enrichmentResponseFields(
       established.contentResult.content,
-      candidate.outboundUrl,
-    ),
+      established.publicReadUrl,
+    )),
     collection_id: established.collectionResult.collection.id,
     content_id: established.contentResult.content.id,
     content_type: candidate.identity.contentType,
@@ -1136,7 +1231,7 @@ export async function collectFromWeb(
   const resolved = new Map<string, ResolvedCandidate>();
   for (const candidate of extracted) {
     try {
-      const result = await resolveCandidate(candidate.url);
+      const result = await resolveCandidate(candidate.url, db, principal.accountId);
       if (result) resolved.set(result.identity.dedupeKey, result);
     } catch (error) {
       if (error instanceof CandidateUnsafeError) {
@@ -1217,7 +1312,7 @@ export async function selectCandidateFromWeb(
   }
   let resolvedSelected: ResolvedCandidate | null;
   try {
-    resolvedSelected = await resolveCandidate(selected.url);
+    resolvedSelected = await resolveCandidate(selected.url, db, principal.accountId);
   } catch (error) {
     if (error instanceof CandidateUnsafeError) {
       throw new CollectionServiceError("unsafe_target", 422);

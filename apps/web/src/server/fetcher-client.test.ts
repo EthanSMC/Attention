@@ -2,6 +2,33 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import * as client from "./fetcher-client";
 
 afterEach(() => {vi.unstubAllEnvs(); vi.unstubAllGlobals();});
+
+it("rejects an apparently ready response for a different platform item", async () => {
+  vi.stubEnv("FETCHER_BASE_URL", "https://fetcher.example.test");
+  vi.stubEnv("FETCHER_SHARED_SECRET", "s".repeat(32));
+  const request = {request_ref: "read", attempt_ref: "attempt", sourceKind: "wechat_official_article" as const,
+    url: "https://mp.weixin.qq.com/s/requested"};
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    request_ref: "read", attempt_ref: "attempt", schema_version: 1, outcome: "ready", source_kind: request.sourceKind,
+    final_public_url: "https://mp.weixin.qq.com/s/another", attempts: [{method: "static", duration_ms: 1}],
+    evidence_kind: "article", metadata: {author: null, title: null, description: null, published_at: null},
+    extraction_method: "readability", read_at: "2026-12-30T10:00:00.000Z", temporary_text: "另一篇文章", truncated: false,
+  })));
+  await expect(client.readExternalSource(request, {signal: new AbortController().signal, admissionReference: "reference-1"}))
+    .rejects.toMatchObject({code: "invalid_fetcher_response"});
+});
+
+it("does not attribute a different note to the original collection on the legacy reader", async () => {
+  vi.stubEnv("FETCHER_BASE_URL", "https://fetcher.example.test");
+  vi.stubEnv("FETCHER_SHARED_SECRET", "s".repeat(32));
+  const url = "https://www.xiaohongshu.com/explore/note123";
+  const request = {request_ref: "read", attempt_ref: "attempt", sourceKind: "xiaohongshu" as const, url};
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("missing", {status: 404}))
+    .mockResolvedValueOnce(Response.json({finalUrl: url.replace("123", "456"), status: 200,
+      body: '<div id="detail-desc">另一篇笔记</div>'})));
+  const result = await client.readExternalSource(request, {signal: new AbortController().signal, admissionReference: "reference-1"});
+  expect(result).toMatchObject({outcome: "blocked", code: "unsafe_source", recovery: "stop"});
+});
 describe("trusted source reader client", () => {
   it.each([429, 503])("keeps legacy upstream HTTP %s dependency recovery without inventing Retry-After", async status => {
     vi.stubEnv("FETCHER_BASE_URL", "https://fetcher.example.test"); vi.stubEnv("FETCHER_SHARED_SECRET", "s".repeat(32));

@@ -18,6 +18,13 @@ const XIAOHONGSHU_CONTENT_HOSTS = new Set([
 const XIAOHONGSHU_CONTENT_PATH =
   /^\/(?:explore|discovery\/item)\/[A-Za-z0-9_-]{6,128}(?:\/|$)/u;
 
+/** Resolution can stop at a verified note hop. A 404 query is never evidence of a note. */
+export function isNoteErrorRedirect(from: URL, target: URL): boolean {
+  return from.protocol === "https:" && !from.port && XIAOHONGSHU_CONTENT_HOSTS.has(from.hostname) &&
+    /^\/(?:explore|discovery\/item)\/[A-Za-z0-9_-]{6,128}\/?$/u.test(from.pathname) &&
+    target.origin === from.origin && /^\/404(?:\/|$)/u.test(target.pathname);
+}
+
 function allowedQueryParameters(url: URL, sourceKind: SourceKind): ReadonlySet<string> {
   const hostname = url.hostname.toLowerCase().replace(/\.+$/u, "");
   if (

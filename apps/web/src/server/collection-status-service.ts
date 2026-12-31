@@ -1,3 +1,4 @@
+import { localDecision, ownedCardColumn, readCard } from "./owner-card";
 import "server-only";
 
 import {
@@ -186,6 +187,7 @@ async function loadOwnedCollectionStatus(
     await setAccountContext(tx, accountId);
     const [row] = await tx
       .select({
+        ownerCard: ownedCardColumn(),
         collectedAt: collections.collectedAt,
         aiSummary: contents.aiSummary,
         privateTitle: collectionPrivateEnrichments.title,
@@ -229,6 +231,8 @@ async function loadOwnedCollectionStatus(
       .limit(1);
     if (!row) return null;
 
+    const reading=readCard(row.ownerCard);
+    const completed=reading?.state==="ready"||reading?.state==="media";
     const effectivelyPublic = isEffectivelyPublic(
       {
         collectedAt: row.collectedAt,
@@ -296,7 +300,9 @@ async function loadOwnedCollectionStatus(
         public_safety_status: row.publicSafetyStatus,
         source: row.source,
         takedown_status: row.takedownStatus,
-        title: row.title,
+        title: (completed && reading.title) || row.title,
+        ...localDecision(reading),
+        ...(completed ? { enrichment_status: "complete" as const } : {}),
         updated_at: row.contentUpdatedAt.toISOString(),
       },
     };

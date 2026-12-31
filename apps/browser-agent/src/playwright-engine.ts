@@ -1,4 +1,4 @@
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, type BrowserContext } from "playwright";
 import { resolve, dirname } from "node:path";
 import { BrowserTaskError, MAX_BODY_BYTES, type BrowserGrant } from "./contracts.js";
 import { allowedResource, sourcePolicy } from "./network-policy.js";
@@ -6,6 +6,8 @@ import { createEgressProxy } from "./egress-proxy.js";
 import { bounded, type BrowserEngine, type BrowserPage } from "./task-manager.js";
 import { ensurePrivateDirectory as secureDirectory } from "./account-authority.js";
 import { installArticleRequestGate } from "./article-request-gate.js";
+import { platformTarget } from "../../../packages/content-reader/src/platform-target.js";
+import { readPlatformPage } from "../../../packages/content-reader/src/platform-dom.js";
 
 export class PlaywrightBrowserEngine implements BrowserEngine {
   private current: { context: BrowserContext; close(): Promise<void> } | null = null;
@@ -20,7 +22,6 @@ export class PlaywrightBrowserEngine implements BrowserEngine {
     const policy = sourcePolicy(grant.source_url);
     const proxy = await createEgressProxy(policy.hosts);
     let context: BrowserContext | null = null;
-    let page: Page | null = null;
     let closed = false;
     let gate: Awaited<ReturnType<typeof installArticleRequestGate>> | null = null;
     const close = async () => {
@@ -35,7 +36,8 @@ export class PlaywrightBrowserEngine implements BrowserEngine {
     try {
       signal.throwIfAborted();
       context = await chromium.launchPersistentContext(profile, {
-        headless: false, chromiumSandbox: true, proxy: proxy.proxy, acceptDownloads: false,
+        headless: false, chromiumSandbox: true,
+        proxy: { server: proxy.proxy.server, bypass: proxy.proxy.bypass }, acceptDownloads: false,
         serviceWorkers: "block", permissions: [], timeout: 20_000,
         args: ["--disable-quic", "--disable-background-networking", "--disable-extensions",
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-sync"],
@@ -43,11 +45,10 @@ export class PlaywrightBrowserEngine implements BrowserEngine {
       if (signal.aborted || closed) { await context.close(); signal.throwIfAborted(); throw new BrowserTaskError("cancelled"); }
       this.current = { context, close };
       await context.routeWebSocket("**/*", socket => socket.close());
-      page = context.pages()[0] ?? await context.newPage();
-      const active = page;
+      const active = context.pages()[0] ?? await context.newPage();
       context.on("page", other => { if (other !== active) void other.close().catch(() => {}); });
       for (const other of context.pages()) if (other !== active) await other.close();
-      gate = await installArticleRequestGate(await context.newCDPSession(active), grant.source_url);
+      gate = await installArticleRequestGate(await context.newCDPSession(active), grant.source_url, proxy.proxy);
       active.on("download", download => { void download.cancel(); });
       active.on("dialog", dialog => { void dialog.dismiss(); });
       await active.goto(grant.source_url, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -59,6 +60,17 @@ export class PlaywrightBrowserEngine implements BrowserEngine {
           readSignal.throwIfAborted();
           const url = active.url();
           if (!allowedResource(url, grant.source_url, true)) throw new BrowserTaskError("unsafe_source");
+          const platform = platformTarget(url, "generic_web", grant.source_url);
+          if (platform) {
+            const result = "code" in platform ? { code: platform.code, title: null, text: null } :
+              await bounded(active.evaluate(readPlatformPage, { ...platform, maxCharacters: MAX_BODY_BYTES }), readSignal);
+            if (active.url() !== url) throw new BrowserTaskError("source_changed");
+            const title = result.title ?? "";
+            const text = result.text ?? "";
+            return { url, title, text,
+              verificationRequired: result.code === "verification_required" || result.code === "login_required",
+              complete: result.code === null && text.length >= 100 && Boolean(title) };
+          }
           const doc = await bounded(active.evaluate((maximum) => {
             const body = (document.body?.innerText ?? "").slice(0, 5000);
             const verificationRequired = location.pathname === "/mp/wappoc_appmsgcaptcha" ||

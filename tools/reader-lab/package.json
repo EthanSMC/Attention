@@ -1,0 +1,30 @@
+{
+  "name": "@attention/reader-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.11.1"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:visible": "node --test test/visible-case.mjs",
+    "acquisition:replay": "node acquisition/replay.mjs",
+    "acquisition:audit": "node acquisition/audit.mjs",
+    "acquisition:public": "node acquisition/regression.mjs",
+    "reference": "node main.mjs reference",
+    "replay": "node main.mjs replay"
+  },
+  "dependencies": {
+    "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
+    "@mozilla/readability": "0.6.0",
+    "acorn": "8.15.0",
+    "linkedom": "0.18.13",
+    "quickjs-emscripten-core": "0.32.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}

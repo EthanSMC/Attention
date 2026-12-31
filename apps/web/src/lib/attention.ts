@@ -41,6 +41,10 @@ export function publicCollectorLabel(
 }
 
 export interface PublicContent {
+  reading?: {
+    status: "ready" | "media" | "pending" | "reading" | "needs_login" | "verification" | "blocked" | "unresolved" | "failed";
+    characters: number;
+  };
   id: string;
   title: string;
   summary: string | null;

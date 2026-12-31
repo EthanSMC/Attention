@@ -1,0 +1,4 @@
+{"model":"deepseek-flash","calls":10,"recorded":9,"input":15457,"output":2804,"programs":27}
+{"lane":"wechat_official_article","policy":"correction.condition.definition.section.measurement.wxFooter-160-3-0ac6de6d8b41a455","preserved":51,"shadow":24,"attempts":105,"changed":12,"offlineStage":"stable"}
+{"lane":"xiaohongshu","policy":"correction.condition.definition.section.measurement.noteFooter-160-3-4b904285324ea2ec","preserved":51,"shadow":24,"attempts":189,"changed":12,"offlineStage":"stable"}
+{"lane":"generic_web","policy":"correction.condition.definition.section.measurement-160-3-a0fe65153b188e53","preserved":51,"shadow":24,"attempts":164,"changed":12,"offlineStage":"stable"}

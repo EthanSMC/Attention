@@ -14,6 +14,47 @@ import { safeFetch, safeFetchResource, readLimitedBytes, type AddressResolver } 
 afterEach(() => vi.resetAllMocks());
 const publicResolver: AddressResolver = async () => [{address: "93.184.216.34", family: 4}];
 
+describe("public Xiaohongshu note identity", () => {
+  const short = "https://xhslink.cn/o/public-example";
+  const note = "https://www.xiaohongshu.com/discovery/item/abc123?xsec_source=app_share&xsec_token=synthetic";
+  const failure = "https://www.xiaohongshu.com/404/error?redirectPath=untrusted";
+  const redirect = (location: string) => new Response(null, { status: 302, headers: { location } });
+
+  it("resolves only the observed note, without replacing it with a soft 404 or claiming a read", async () => {
+    remote.fetch.mockResolvedValueOnce(redirect(note)).mockResolvedValueOnce(redirect(failure))
+      .mockResolvedValueOnce(new Response("error"));
+    const result = await safeFetch(short, "xiaohongshu", "resolve", { resolveAddresses: publicResolver });
+    expect(result.finalUrl).toBe(note);
+    expect(result.status).toBe(302);
+    expect(result.body).toBeUndefined();
+    expect(JSON.stringify(result.redirects)).not.toContain("synthetic");
+    expect(remote.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("still reads the real refusal when the caller requests content", async () => {
+    remote.fetch.mockResolvedValueOnce(redirect(failure))
+      .mockResolvedValueOnce(new Response("error", { headers: { "content-type": "text/html" } }));
+    const result = await safeFetch(note, "xiaohongshu", "read", { resolveAddresses: publicResolver });
+    expect(result.finalUrl).toBe(failure);
+    expect(remote.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("never infers an unseen note from an error-page query", async () => {
+    remote.fetch.mockResolvedValueOnce(redirect(failure)).mockResolvedValueOnce(new Response("error"));
+    expect((await safeFetch(short, "xiaohongshu", "resolve", { resolveAddresses: publicResolver })).finalUrl).toBe(failure);
+  });
+
+  it.each([
+    ["https://www.xiaohongshu.com/404?access_token=redacted", "unsafe_credentials"],
+    ["http://www.xiaohongshu.com/404", "https_downgrade"],
+    ["https://127.0.0.1/404", "unsafe_address"],
+  ])("retains URL checks on redirects to %s", async (destination, code) => {
+    remote.fetch.mockResolvedValueOnce(redirect(destination));
+    await expect(safeFetch(note, "xiaohongshu", "resolve", { resolveAddresses: publicResolver }))
+      .rejects.toMatchObject({ code });
+  });
+});
+
 it("reports the WeChat captcha redirect without following or accepting its token URL", async () => {
   remote.fetch.mockImplementation(async () => new Response(null, { status: 302, headers: {
     location: "https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha?poc_token=synthetic&target_url=synthetic",

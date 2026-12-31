@@ -48,7 +48,7 @@ export default async function AccountPage() {
     (item) => item.effectiveVisibility === "public",
   ).length;
   const readyCount = collections.filter(
-    (item) => item.summaryStatus === "ready",
+    (item) => item.summaryStatus === "ready" || item.reading?.status === "ready" || item.reading?.status === "media",
   ).length;
 
   return (
@@ -80,7 +80,7 @@ export default async function AccountPage() {
             <dd>{publicCount}</dd>
           </div>
           <div>
-            <dt>AI 已整理</dt>
+            <dt>{collections.some((item) => item.reading) ? "已整理" : "AI 已整理"}</dt>
             <dd>{readyCount}</dd>
           </div>
         </dl>
