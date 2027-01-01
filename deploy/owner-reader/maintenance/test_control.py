@@ -11,6 +11,40 @@ import shutil
 from unittest.mock import patch
 
 import control as c
+from build import build as build_overlay
+
+def upgrade_check(folder):
+    # The deployment upgrades a live v1 gate with a pre-existing platform stop.
+    # Reproduce that state in the disposable cluster and verify both directions.
+    manifest=build_overlay(folder,upgrade=True)
+    assert manifest['before']==c.GATE_V1 and c.fingerprint()==manifest['after']
+    c.HERE=folder
+    c.apply('rollback-gate.sql')
+    assert c.fingerprint()==c.GATE_V1
+    assert c.read("SELECT to_regclass('attention_cards.wx_intake') IS NOT NULL")=='t'
+    token='40000000-0000-4000-8000-000000000001'
+    c.hold(token,60)
+    try:c.install()
+    except c.Fault as exc:assert str(exc)=='reader_busy'
+    else:raise AssertionError("upgrade during a handoff")
+    assert c.release(token)
+    c.sql("INSERT INTO attention_cards.stops(site,reason) VALUES('wx','verification')")
+    stop=c.read("SELECT stopped_at FROM attention_cards.stops WHERE site='wx'")
+    try:
+        for attempt in range(2):
+            c.install()
+            c.verify_interval()
+            assert c.spacing()==30 and c.wake() is None
+            assert c.snapshot()['stop']=='verification'
+            assert c.read("SELECT stopped_at FROM attention_cards.stops WHERE site='wx'")==stop
+            if attempt==0:
+                c.apply('rollback-gate.sql')
+                assert c.fingerprint()==c.GATE_V1
+                assert c.snapshot()['stop']=='verification'
+        assert (folder/'prior-functions.sql').read_text().count('CREATE OR REPLACE FUNCTION')==3
+    finally:
+        # Remove only our synthetic marker from the empty network-isolated lab.
+        c.sql("DELETE FROM attention_cards.stops WHERE site='wx' AND reason='verification'")
 
 def check(db,build):
     if not re.fullmatch("attention-gate-test-[0-9a-f]{16}",db):raise ValueError("test container name required")
@@ -56,8 +90,10 @@ def check(db,build):
             assert c.fingerprint()==c.CATALOG
             c.install()
             assert c.fingerprint()==c.installed()['after']
+            upgrade_check(Path(tmp)/'upgrade')
     stages=[json.loads(e)['stage'] for e in buf.getvalue().splitlines()]
     assert all(s in stages for s in ('installed','smoke_passed','already_installed','drained','source_restored','mini_active'))
     print("PASS: backup, dry run, install, status, role-restricted wake, abort, restore, verified accept and SQL rollback")
+    print("PASS: v1 upgrade and downgrade preserve the maintenance gate and verification stop timestamp")
 
 if __name__=="__main__":check(sys.argv[1],Path(sys.argv[2]))

@@ -15,7 +15,7 @@ import tempfile
 import time
 import uuid
 
-from build import BASE,CATALOG,FINGERPRINT,sha
+from build import BASE,CATALOG,FINGERPRINT,GATE_V1,WX_SECONDS,sha
 
 HERE=Path(__file__).resolve().parent
 CURRENT=Path('/var/lib/attention-production')
@@ -72,7 +72,8 @@ def preflight():
         all((CURRENT/('cards-'+INSTANCE+'.'+mark)).is_file() for mark in ('schema','activated','browser-reset')),
         'release_changed')
     expected=installed()
-    require(expected['base']==BASE and expected['before']==CATALOG and re.fullmatch('[a-f0-9]{64}',expected['after']),'manifest')
+    require(expected['version']==2 and expected['base']==BASE and expected['before'] in (CATALOG,GATE_V1)
+            and expected['wxSeconds']==WX_SECONDS and re.fullmatch('[a-f0-9]{64}',expected['after']),'manifest')
     require(set(expected['files'])=={'install-gate.sql','rollback-gate.sql'},'file_list')
     for n,val in expected['files'].items():
         require(sha((HERE/n).read_bytes())==val,'component_changed')
@@ -175,33 +176,51 @@ def backup():
     # No personal data, passwords or table rows. This is the exact code
     # restored by rollback-gate.sql, independently saved before upgrading.
     text=read("""SELECT pg_get_functiondef(oid) FROM pg_proc
-      WHERE pronamespace='attention_cards'::regnamespace AND proname IN ('claim','next_wake') ORDER BY proname""")
-    require(text.count('CREATE OR REPLACE FUNCTION')==2,'no_backup')
+      WHERE pronamespace='attention_cards'::regnamespace AND proname IN ('claim','next_wake','finish') ORDER BY proname""")
+    require(text.count('CREATE OR REPLACE FUNCTION')==3,'no_backup')
     target=HERE/'prior-functions.sql'
     if target.exists():require(target.read_text()==text+'\n','backup_mismatch')
     else:
         with target.open('x') as f:f.write(text+'\n');f.flush();os.fsync(f.fileno())
 
+def spacing():
+    seconds=int(read('SELECT spacing_seconds FROM attention_cards.wx_intake WHERE singleton'))
+    require(seconds==WX_SECONDS,'spacing_mismatch')
+    return seconds
+
 def install():
-    after=installed()['after']
+    before,after=installed()['before'],installed()['after']
     current=fingerprint()
     if current==after:
-        emit('already_installed',**snapshot());return
-    require(current==CATALOG,'unknown_schema')
-    require(read("SELECT to_regclass('attention_cards.wx_intake') IS NULL")=='t','unexpected_table')
+        emit('already_installed',seconds=spacing(),**snapshot());return
+    require(current==before,'unknown_schema')
+    if before==CATALOG:
+        require(read("SELECT to_regclass('attention_cards.wx_intake') IS NULL")=='t','unexpected_table')
+    else:
+        data=snapshot()
+        require(not data['held'] and not data['reading'] and not data['leases'],'reader_busy')
     backup();emit('backup_verified')
     apply('install-gate.sql','ROLLBACK')
-    require(fingerprint()==CATALOG,'dry_run')
+    require(fingerprint()==before,'dry_run')
     emit('transaction_rehearsed')
     apply('install-gate.sql')
     try:
         require(fingerprint()==after,'post_install_fingerprint')
         data=snapshot()
         require(not data['held'],'unexpected_hold')
+        seconds=spacing()
     except Exception:
         if fingerprint()==after and not snapshot()['held']:apply('rollback-gate.sql')
         raise
-    emit('installed',**data)
+    emit('installed',seconds=seconds,**data)
+
+def verify_interval():
+    # Metadata only. Never attempt a live claim or release a platform stop.
+    data=snapshot()
+    seconds=spacing()
+    if data['stop']!='none':
+        require(wake() is None,'unexpected_wake')
+    emit('interval_verified',seconds=seconds,connected=device() is not None,**data)
 
 def smoke():
     prior=snapshot()
@@ -281,11 +300,12 @@ def main(args):
     if op=='install' and len(args)==1:install();return
     require(fingerprint()==installed()['after'],'schema_changed')
     if op=='smoke' and len(args)==1:smoke()
+    elif op=='verify-interval' and len(args)==1:verify_interval()
     elif op=='status' and len(args)==1:emit('status',**snapshot(),connected=bool(device()))
     elif op=='rollback' and len(args)==1:
         require(not snapshot()['held'] and (HERE/'prior-functions.sql').is_file(),'handoff_in_progress')
         apply('rollback-gate.sql')
-        require(fingerprint()==CATALOG,'rollback_check')
+        require(fingerprint()==installed()['before'],'rollback_check')
         emit('rolled_back')
     elif op=='hold' and len(args)==2:open_window(args[1])
     elif op in ('check','accept','cancel') and len(args)==2:close_window(args[1],op)

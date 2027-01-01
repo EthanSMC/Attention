@@ -46,7 +46,7 @@ printf '%s  %s\n' "$sum" payload.tar|sha256sum --check --status -
 mark preflight
 admin(){ /usr/bin/python3 -E -B -s "$PWD/control.py" "$@" >/dev/null; }
 admin install
-if ! admin smoke;then
+if ! admin @VERIFY@;then
   if grep -q '"reason":"skip_busy"' "$result";then
     mark smoke_not_attempted_busy
   else

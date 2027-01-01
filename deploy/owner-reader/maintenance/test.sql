@@ -41,6 +41,12 @@ SELECT pg_temp.verify(attention_cards.next_wake('wx') BETWEEN 1 AND 90,'deadline
 SELECT pg_temp.verify(attention_cards.still_allowed((:'inflight'::jsonb->>'id')::uuid,(:'inflight'::jsonb->>'token')::uuid),'retains lease');
 SELECT pg_temp.verify(attention_cards.finish((:'inflight'::jsonb->>'id')::uuid,(:'inflight'::jsonb->>'token')::uuid,
     'ready','已核验标题','原文要点','["样本"]',325),'finish during pause');
+RESET ROLE;
+SELECT pg_temp.verify((SELECT spacing_seconds=30 AND last_finished_at IS NOT NULL
+    FROM attention_cards.wx_intake),'wx finish persisted');
+SELECT last_finished_at AS last_wx FROM attention_cards.wx_intake \gset
+SELECT pg_temp.verify(attention_cards.next_wake('wx')>30,'longer maintenance pause wins');
+SET LOCAL ROLE attention_card_runner;
 SELECT attention_cards.claim('xhs') AS independent \gset
 SELECT pg_temp.verify(attention_cards.finish((:'independent'::jsonb->>'id')::uuid,(:'independent'::jsonb->>'token')::uuid,
     'media','媒体标题',NULL,'[]',0),'XHS continues');
@@ -50,6 +56,16 @@ SELECT pg_temp.verify((SELECT count(*)=1 FROM attention_cards.queue WHERE site='
 SELECT pg_temp.verify((SELECT count(*)=0 FROM attention_cards.stops),'no fake platform stop');
 SELECT pg_temp.verify(attention_cards.resume_wx_intake(:'mine'),'normal release');
 SELECT pg_temp.verify(NOT attention_cards.resume_wx_intake(:'mine'),'already released');
+SELECT pg_temp.verify((SELECT last_finished_at=:'last_wx'::timestamptz FROM attention_cards.wx_intake),
+    'XHS completion and maintenance do not reset pacing');
+SET LOCAL ROLE attention_card_runner;
+SELECT pg_temp.verify(attention_cards.claim('wx') IS NULL,'cooldown still active after release');
+SELECT pg_temp.verify(attention_cards.next_wake('wx') BETWEEN 28 AND 30,'cooldown timer');
+RESET ROLE;
+SELECT pg_temp.verify((SELECT count(*)=2 FROM attention_cards.queue WHERE site='wx' AND state='pending'
+    AND tries=0 AND lease IS NULL),'cooldown consumes neither attempt nor lease');
+-- Only in this disposable DB. The separate protocol test waits 30 real seconds.
+UPDATE attention_cards.wx_intake SET last_finished_at=clock_timestamp()-interval '31 seconds';
 SELECT attention_cards.claim('wx') AS blocked \gset
 SELECT pg_temp.verify(attention_cards.pause_wx_intake(:'other',75),'second hold');
 SELECT pg_temp.verify(attention_cards.finish((:'blocked'::jsonb->>'id')::uuid,(:'blocked'::jsonb->>'token')::uuid,

@@ -69,6 +69,8 @@ def race(admin):
         # Pause wins the race. A transaction begun before the pause must
         # re-read the updated gate after waiting and not take the new job.
         put(admin,2)
+        assert one(reader,"SELECT attention_cards.claim('wx') IS NULL")
+        one(admin,"UPDATE attention_cards.wx_intake SET last_finished_at=clock_timestamp()-interval '31 seconds'")
         tag=str(uuid.uuid4())
         one(operator,'BEGIN')
         assert pause(operator,tag)
@@ -132,18 +134,40 @@ async def exercise(db,tag):
         assert (await line(p))["site"]=="wx"
         # In-flight result accepted while the maintenance gate is closed.
         token=str(uuid.uuid4());assert pause(db,token)
-        put(db,3)
         await result(p)
+        put(db,3)
+        assert 28<=listener.db.when('wx')<=75
+        deadline=one(db,"SELECT last_finished_at+interval '30 seconds' FROM attention_cards.wx_intake")
         assert one(db,"SELECT count(*)=1 FROM attention_cards.queue WHERE state='pending' AND tries=0")
         await done(p)
         p=await hello()
         await quiet(p)
         assert resume(db,token)
-        assert (await line(p))["site"]=="wx"
+        # A new connection, NOTIFY and maintenance release must not shorten the delay.
+        assert listener.db.claim('wx') is None
+        assert 1<=listener.db.when('wx')<=30
+        await quiet(p,5)
+        one(db,'NOTIFY attention_card_work')
+        assert one(db,"SELECT count(*)=1 FROM attention_cards.queue WHERE state='pending' AND tries=0 AND lease IS NULL")
+        assert (await line(p,29))["site"]=="wx"
+        claimed=one(db,"SELECT updated_at FROM attention_cards.queue WHERE site='wx' AND state='reading'")
+        delta=(claimed-deadline).total_seconds()
+        assert 0<=delta<3,delta
+        print('PASS: %.3fs from previous finish to next claim across reconnect and notifications'%(30+delta))
         await result(p)
         assert one(db,"SELECT count(*)=3 FROM attention_cards.queue WHERE state='ready' AND tries=1")
         print('PASS: old to new, duplicate denied, new save waits, in-flight result acknowledged')
+        # Exercise the normal listener path, including its existing four-second delay.
+        finished=one(db,"SELECT last_finished_at FROM attention_cards.wx_intake")
+        put(db,7)
+        assert (await line(p,34))['site']=='wx'
+        claimed=one(db,"SELECT updated_at FROM attention_cards.queue WHERE site='wx' AND state='reading'")
+        elapsed=(claimed-finished).total_seconds()
+        assert 30<=elapsed<33,elapsed
+        print('PASS: %.3fs between jobs on one connection, no additional four seconds'%elapsed)
+        await result(p)
         # Real passage of time, no timer, NOTIFY or manual release required.
+        one(db,"UPDATE attention_cards.wx_intake SET last_finished_at=clock_timestamp()-interval '31 seconds'")
         token=str(uuid.uuid4());assert pause(db,token,10)
         put(db,4)
         start=time.monotonic()
