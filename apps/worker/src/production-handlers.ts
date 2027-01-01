@@ -4,7 +4,7 @@ import {
   createConfiguredAiProvider,
   type StructuredChatProvider,
 } from "@attention/ai";
-import { classifyDocument, type DocumentEvidence } from "@attention/content-reader";
+import { classifyDocument, platformTarget, type DocumentEvidence } from "@attention/content-reader";
 import {
   readFailurePolicy,
   ReadRequestSchema,
@@ -138,6 +138,10 @@ export function createFetcherDocumentLoader(
               (new URL(request.url).protocol === "https:" && new URL(result.final_public_url).protocol !== "https:")))) {
             throw readerFailure("unknown_reader_error");
           }
+          if (result.outcome === "ready") {
+            const target = platformTarget(result.final_public_url, request.sourceKind, request.url);
+            if (target && "code" in target) throw readerFailure(target.code);
+          }
           if (context.signal.aborted) throw readerFailure("permission_revoked");
           return {readResult: result, html: "", status: 200,
             finalUrl: result.outcome === "ready" ? result.final_public_url : context.outboundUrl};
@@ -248,6 +252,7 @@ function classifyLoadedDocument(
   }
   return classifyDocument({
     finalUrl: document.finalUrl,
+    requestedUrl: context.outboundUrl,
     html: document.html,
     sourceKind: sourceKind(context.source),
     status: document.status,
@@ -303,6 +308,7 @@ export function createProductionHandlers(options: {
             "Return JSON with summary (concise Chinese, 80-150 Chinese characters when evidence permits) and tags (1-8 short strings).",
             "Use only supplied metadata and temporary page text. Do not claim the collector read, endorsed, or agreed with the page.",
             "Summarize only the supplied portion. When evidenceBoundary.truncated is true, do not claim whole-document coverage or infer omitted content.",
+            "The marker […中间内容省略…] separates non-adjacent excerpts. Do not join claims across gaps. Respect later corrections and caveats.",
             "If evidence is thin, explicitly say the summary is based on limited page metadata. Do not invent facts.",
           ].join(" "),
           user: JSON.stringify({

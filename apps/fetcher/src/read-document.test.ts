@@ -10,6 +10,50 @@ const shell = {body: '<html><body><div id="app"></div><script src="/app.js"></sc
 const article = {html: "<html><body><article><p>A controlled synthetic article about public reading and bounded resource handling.</p></article></body></html>", finalUrl: input.url, status: 200};
 
 describe("readDocument", () => {
+  it.each([
+    ["xiaohongshu", "https://www.xiaohongshu.com/explore/abc123", "https://www.xiaohongshu.com/404", "source_not_found"],
+    ["xiaohongshu", "https://www.xiaohongshu.com/explore/abc123", "https://www.xiaohongshu.com/explore/def456", "unsafe_source"],
+    ["wechat_official_article", "https://mp.weixin.qq.com/s/abc", "https://mp.weixin.qq.com/s/def", "unsafe_source"],
+    ["wechat_official_article", "https://mp.weixin.qq.com/s/abc", "https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha", "verification_required"],
+  ] as const)("rejects a platform redirect from %s to another destination (%s → %s)", async (sourceKind, url, finalUrl, code) => {
+    const read = vi.fn(async () => article);
+    const result = await readDocument({ ...input, sourceKind, url }, {
+      staticRead: async () => ({ ...shell, finalUrl,
+        body: '<h1 id="activity-name">其他人</h1><div id="js_content">错文章</div><div id="detail-desc">错笔记</div>' }),
+      browser: { read }, now: Date.now,
+    });
+    expect(result).toMatchObject({ outcome: "blocked", code, evidence_kind: "none" });
+    expect(read).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("其他人");
+  });
+
+  it("can read the same Xiaohongshu note after rendering without copying comments", async () => {
+    const url = "https://www.xiaohongshu.com/discovery/item/abc123";
+    const read = vi.fn(async () => ({
+      status: 200, finalUrl: "https://www.xiaohongshu.com/explore/abc123",
+      html: '<div id="detail-title">散步路线</div><div id="detail-desc">今天从东门走到西门。</div><p>评论区</p>',
+    }));
+    const result = await readDocument({ ...input, sourceKind: "xiaohongshu", url }, {
+      staticRead: async () => ({ ...shell, finalUrl: url }), browser: { read }, now: Date.now,
+    });
+    expect(result).toMatchObject({ outcome: "ready", temporary_text: "今天从东门走到西门。", metadata: { title: "散步路线" },
+      attempts: [{ method: "static" }, { method: "browser" }] });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for visible WeChat content and stops on a rendered verification notice", async () => {
+    const url = "https://mp.weixin.qq.com/s/hidden";
+    const hidden = '<div id="js_content" style="visibility:hidden;opacity:0">未显示的文章</div>';
+    const read = vi.fn(async () => ({
+      status: 200, finalUrl: url, html: '<div class="weui-msg">当前环境异常，请完成验证。</div>' + hidden,
+    }));
+    const result = await readDocument({ ...input, sourceKind: "wechat_official_article", url }, {
+      staticRead: async () => ({ ...shell, finalUrl: url, body: hidden }), browser: { read }, now: Date.now,
+    });
+    expect(result).toMatchObject({ outcome: "blocked", code: "verification_required", recovery: "needs_action" });
+    expect(JSON.stringify(result)).not.toContain("未显示的文章");
+    expect(read).toHaveBeenCalledTimes(1);
+  });
   it("reports an upstream verification redirect as needs_action, never security-stop or browser fallback", async () => {
     const read = vi.fn(async () => article);
     const result = await readDocument(input, { staticRead: async () => { throw new FetcherError("verification_required", "Source requires verification"); }, browser: { read }, now: () => 100 });

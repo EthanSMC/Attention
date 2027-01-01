@@ -21,3 +21,8 @@ __pycache__/
 *.py[cod]
 compose.env
 .DS_Store
+/scripts/hl/key-entry/AttentionKey
+reader-host.json
+deepseek.env
+batch-scope.json
+**/private-browser/

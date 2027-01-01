@@ -1,0 +1,34 @@
+[Unit]
+Description=One Attention collection browser
+After=network-online.target
+
+[Service]
+Type=exec
+User=@OWNER_USER@
+Group=@OWNER_USER@
+WorkingDirectory=/opt/attention-owner-reader/@RELEASE@
+UMask=0077
+Environment=ATTENTION_BROWSER_DIR=/home/@OWNER_USER@/.local/state/attention/@BROWSER_ID@/live-@RELEASE@
+Environment=PYTHONNOUSERSITE=1
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+ExecStart=/usr/bin/python3 -B -s /opt/attention-owner-reader/@RELEASE@/isolated.py
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/@OWNER_USER@/.local/state/attention/@BROWSER_ID@/live-@RELEASE@/bridge /home/@OWNER_USER@/.local/state/attention/@BROWSER_ID@/live-@RELEASE@/work
+ReadOnlyPaths=/sys
+ProtectControlGroups=true
+LockPersonality=true
+LimitCORE=0
+RuntimeMaxSec=165
+TimeoutStopSec=12
+KillMode=control-group
+MemoryHigh=1320M
+MemoryMax=1810M
+MemorySwapMax=0
+CPUQuota=105%
+TasksMax=265

@@ -1,4 +1,4 @@
-import { classifyDocument, evidenceMetadata, evidenceToReadResult, parseRetryAfter, type DocumentEvidence } from "@attention/content-reader";
+import { classifyDocument, evidenceMetadata, evidenceToReadResult, parseRetryAfter, type DocumentEvidence, type WindowObserver } from "@attention/content-reader";
 export { parseRetryAfter } from "@attention/content-reader";
 import { ReadResultSchema, readFailurePolicy, type ReadRequest, type ReadResult,
   type ReadFailureCode, type ReadAttempt, type ReadMetadata } from "@attention/content-reader-contracts";
@@ -37,6 +37,7 @@ function failureCode(error: unknown): ReadFailureCode {
 
 export async function readDocument(input: ReadRequest & {signal: AbortSignal}, deps: {
   staticRead: typeof safeFetch; browser: BrowserReader | null; now: () => number;
+  observe?: WindowObserver;
 }): Promise<ReadResult> {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, input.signal]);
@@ -70,7 +71,7 @@ export async function readDocument(input: ReadRequest & {signal: AbortSignal}, d
         const html = "html" in response ? response.html : response.body ?? "";
         if (Buffer.byteLength(html) > 2 * 1024 * 1024) throw new FetcherError("response_too_large", "Snapshot exceeds limit");
         retryAfter = "retryAfter" in response && typeof response.retryAfter === "string" ? parseRetryAfter(response.retryAfter, deps.now()) : null;
-        evidence = classifyDocument({html, finalUrl, sourceKind: input.sourceKind, status: response.status});
+        evidence = classifyDocument({html, finalUrl, requestedUrl: input.url, sourceKind: input.sourceKind, status: response.status}, deps.observe);
         metadata = evidenceMetadata(evidence);
       } catch (error) {
         if (error instanceof BrowserCapacityError) retryAfter = error.retryAfterMs;

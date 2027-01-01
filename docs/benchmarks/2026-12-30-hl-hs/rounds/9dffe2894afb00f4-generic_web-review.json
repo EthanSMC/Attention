@@ -1,0 +1,267 @@
+{
+  "active": "baseline",
+  "agent": {
+    "attempts": [
+      {
+        "broken": 0,
+        "eligible": true,
+        "failures": [
+          "geometry-0/keep-2",
+          "geometry-0/keep-3",
+          "geometry-1/keep-2",
+          "geometry-2/keep-2",
+          "geometry-2/keep-3",
+          "geometry-3/keep-2"
+        ],
+        "gain": 8,
+        "id": "correction.condition.definition.section.measurement-160-3-a0fe65153b188e53",
+        "patch": {
+          "code": [
+            "when any all 1 take 1 width 96 score 2*edge-1*last"
+          ],
+          "test": {
+            "blocks": 60,
+            "points": [
+              [
+                "correction",
+                12
+              ],
+              [
+                "definition",
+                37
+              ],
+              [
+                "condition",
+                61
+              ],
+              [
+                "section",
+                86
+              ]
+            ]
+          }
+        },
+        "publicLosses": 0,
+        "remaining": 14,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 0
+      }
+    ],
+    "audit": {
+      "broken": 0,
+      "fixed": 7,
+      "landmarks": {
+        "displaced": 0,
+        "hits": 51,
+        "lost": [],
+        "total": 55
+      },
+      "remaining": 10
+    },
+    "calls": [
+      {
+        "accepted": 3,
+        "completionTokens": 242,
+        "digest": "8efdb251e35d6196a9d5d474747089d82c52da29e8dbc5636be106f7a33bf44a",
+        "model": "deepseek-flash",
+        "phase": "revise",
+        "promptTokens": 2407
+      }
+    ],
+    "chosen": {
+      "broken": 0,
+      "eligible": true,
+      "failures": [
+        "geometry-0/keep-2",
+        "geometry-0/keep-3",
+        "geometry-1/keep-2",
+        "geometry-2/keep-2",
+        "geometry-2/keep-3",
+        "geometry-3/keep-2"
+      ],
+      "gain": 8,
+      "id": "correction.condition.definition.section.measurement-160-3-a0fe65153b188e53",
+      "patch": {
+        "code": [
+          "when any all 1 take 1 width 96 score 2*edge-1*last"
+        ],
+        "test": {
+          "blocks": 60,
+          "points": [
+            [
+              "correction",
+              12
+            ],
+            [
+              "definition",
+              37
+            ],
+            [
+              "condition",
+              61
+            ],
+            [
+              "section",
+              86
+            ]
+          ]
+        }
+      },
+      "publicLosses": 0,
+      "remaining": 14,
+      "removed": 0,
+      "testFixed": 1,
+      "testRemaining": 0
+    },
+    "mode": "revision_and_guard_simplification",
+    "model": "deepseek-flash",
+    "reviewOf": 6,
+    "rewrites": [
+      {
+        "broken": 0,
+        "eligible": false,
+        "failures": [
+          "geometry-0/keep-1",
+          "geometry-0/keep-2",
+          "geometry-0/keep-3",
+          "geometry-1/keep-1",
+          "geometry-1/keep-2",
+          "geometry-2/keep-1"
+        ],
+        "gain": 8,
+        "id": "correction.condition.definition.section.measurement-160-3-4db87ce5c90e9372",
+        "patch": {
+          "code": [
+            "when section middle 1 take 2 width 96 score 2*edge-1*pos",
+            "when measurement middle 1 take 2 width 96 score 2*edge-1*pos"
+          ],
+          "test": {
+            "blocks": 44,
+            "points": [
+              [
+                "section",
+                14
+              ],
+              [
+                "measurement",
+                39
+              ],
+              [
+                "section",
+                64
+              ],
+              [
+                "measurement",
+                86
+              ]
+            ]
+          }
+        },
+        "publicLosses": 0,
+        "remaining": 14,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 1
+      },
+      {
+        "broken": 0,
+        "eligible": false,
+        "failures": [
+          "geometry-0/keep-1",
+          "geometry-0/keep-2",
+          "geometry-0/keep-3",
+          "geometry-1/keep-1",
+          "geometry-1/keep-2",
+          "geometry-2/keep-1"
+        ],
+        "gain": 7,
+        "id": "correction.condition.definition.section.measurement-160-3-5ee4e8c405c168f8",
+        "patch": {
+          "code": [
+            "when section middle 1 take 3 width 96 score 2*density-1*pos",
+            "when measurement middle 1 take 1 width 96 score 2*density-1*pos"
+          ],
+          "test": {
+            "blocks": 52,
+            "points": [
+              [
+                "measurement",
+                12
+              ],
+              [
+                "section",
+                37
+              ],
+              [
+                "measurement",
+                61
+              ],
+              [
+                "section",
+                86
+              ]
+            ]
+          }
+        },
+        "publicLosses": 0,
+        "remaining": 15,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 1
+      },
+      {
+        "broken": 0,
+        "eligible": false,
+        "failures": [
+          "geometry-0/keep-3",
+          "geometry-2/keep-3",
+          "geometry-4/keep-3",
+          "geometry-5/keep-3",
+          "geometry-6/keep-3",
+          "geometry-7/keep-3"
+        ],
+        "gain": 15,
+        "id": "correction.condition.definition.section.measurement-160-3-d884d89b9883db4d",
+        "patch": {
+          "code": [
+            "when any middle 1 take 3 width 128 score 2*rare-1*pos-1*count",
+            "when any tail 2 take 1 width 96 score 2*edge-1*last"
+          ],
+          "test": {
+            "blocks": 60,
+            "points": [
+              [
+                "correction",
+                12
+              ],
+              [
+                "definition",
+                37
+              ],
+              [
+                "condition",
+                61
+              ],
+              [
+                "section",
+                86
+              ]
+            ]
+          }
+        },
+        "publicLosses": 0,
+        "remaining": 7,
+        "removed": 0,
+        "testFixed": 0,
+        "testRemaining": 1
+      }
+    ],
+    "verdict": "shadow"
+  },
+  "at": 1798645601608,
+  "candidate": "correction.condition.definition.section.measurement-160-3-a0fe65153b188e53",
+  "reason": "agent_trial",
+  "round": 3,
+  "stage": "shadow"
+}

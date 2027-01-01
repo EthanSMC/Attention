@@ -1,3 +1,4 @@
+import { ownedCardColumn, publicCardColumn, presentCard } from "./owner-card";
 import type {
   CollectionItem,
   EnrichmentStatus,
@@ -9,6 +10,7 @@ import {
   accounts,
   and,
   collections,
+  collectionPrivateEnrichments,
   contents,
   desc,
   eq,
@@ -93,11 +95,15 @@ export async function loadMyCollections(
       await tx.execute(sql`select set_config('app.account_id', ${accountId}, true)`);
       return tx
         .select({
+          ownerCard: ownedCardColumn(),
           aiSummary: contents.aiSummary,
           aiTags: contents.aiTags,
           author: contents.author,
           collectedAt: collections.collectedAt,
           collectionId: collections.id,
+          privateTitle: collectionPrivateEnrichments.title,
+          privateSummary: collectionPrivateEnrichments.summary,
+          privateTags: collectionPrivateEnrichments.tags,
           filterDisplayName: filterProfiles.displayName,
           filterRevokedAt: collections.filterRevokedAt,
           firstPublicAt: contents.firstPublicAt,
@@ -115,6 +121,11 @@ export async function loadMyCollections(
         })
         .from(collections)
         .innerJoin(contents, eq(contents.id, collections.contentId))
+        .leftJoin(collectionPrivateEnrichments, and(
+          eq(collectionPrivateEnrichments.collectionId, collections.id),
+          eq(collectionPrivateEnrichments.accountId, accountId),
+          eq(collectionPrivateEnrichments.sourceUrl, contents.outboundUrl),
+        ))
         .innerJoin(accounts, eq(accounts.id, collections.accountId))
         .leftJoin(filterProfiles, eq(filterProfiles.accountId, collections.accountId))
         .leftJoin(publicContentsCurrent, eq(publicContentsCurrent.id, contents.id))
@@ -140,6 +151,7 @@ export async function loadMyCollections(
         ? "paused"
         : row.visibility;
     const derivedVisible = capabilities.isMember || row.publicContentId !== null;
+    const privateVisible = !blocked && (capabilities.isMember || capabilities.isFilter) && row.privateSummary != null;
     return {
       author: row.author,
       collectedAt: row.collectedAt.toISOString(),
@@ -160,11 +172,12 @@ export async function loadMyCollections(
       source: source.name,
       sourceInitial: source.initial,
       sourceTone: source.tone,
-      summary: derivedVisible ? row.aiSummary : null,
-      summaryStatus: derivedVisible ? uiSummaryStatus(row.summaryStatus) : "unavailable",
-      tags: derivedVisible ? row.aiTags : [],
-      title: row.title ?? fallbackTitle(row.outboundUrl, source.name),
+      summary: privateVisible ? row.privateSummary : derivedVisible ? row.aiSummary : null,
+      summaryStatus: privateVisible ? "ready" : derivedVisible ? uiSummaryStatus(row.summaryStatus) : "unavailable",
+      tags: privateVisible ? row.privateTags ?? [] : derivedVisible ? row.aiTags : [],
+      title: (privateVisible ? row.privateTitle : row.title) ?? fallbackTitle(row.outboundUrl, source.name),
       visibility: row.visibility,
+      ...presentCard(row.ownerCard, row.source, blocked),
     };
   });
 }
@@ -174,6 +187,7 @@ export async function loadPublicContents(
 ): Promise<PublicContent[]> {
   const rows = await db
     .select({
+      ownerCard: publicCardColumn(),
       aiSummary: publicContentsCurrent.aiSummary,
       aiTags: publicContentsCurrent.aiTags,
       author: publicContentsCurrent.author,
@@ -234,6 +248,7 @@ export async function loadPublicContents(
         summaryStatus: uiSummaryStatus(row.summaryStatus),
         tags: row.aiTags,
         title: row.title ?? fallbackTitle(row.outboundUrl, source.name),
+        ...presentCard(row.ownerCard, row.source),
       },
       stableHandles: new Set([row.stableHandle]),
     });

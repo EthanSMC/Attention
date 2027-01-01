@@ -1,0 +1,405 @@
+--- a/apps/web/src/app/account/page.tsx
++++ b/apps/web/src/app/account/page.tsx
+@@ -48,7 +48,7 @@
+     (item) => item.effectiveVisibility === "public",
+   ).length;
+   const readyCount = collections.filter(
+-    (item) => item.summaryStatus === "ready",
++    (item) => item.summaryStatus === "ready" || item.reading?.status === "ready" || item.reading?.status === "media",
+   ).length;
+
+   return (
+@@ -80,7 +80,7 @@
+             <dd>{publicCount}</dd>
+           </div>
+           <div>
+-            <dt>AI 已整理</dt>
++            <dt>{collections.some((item) => item.reading) ? "已整理" : "AI 已整理"}</dt>
+             <dd>{readyCount}</dd>
+           </div>
+         </dl>
+--- a/apps/web/src/components/content-card.tsx
++++ b/apps/web/src/components/content-card.tsx
+@@ -20,6 +20,25 @@
+ });
+
+ function Summary({ content }: { content: PublicContent }) {
++  const note = content.reading;
++  if (note?.status === "media") {
++    return <p>作者没有附独立的文字说明，图片或视频请在原笔记中查看。</p>;
++  }
++  if (note?.status === "ready") {
++    return <p>{content.summary || "已核对作者文字，可打开原文查看。"}</p>;
++  }
++  if (note && !content.summary) {
++    const messages = {
++      pending: "收藏已保存，正在等待读取原文。",
++      reading: "正在核对原文，稍后刷新即可查看。",
++      needs_login: "来源网站需要重新登录，已暂停自动读取。",
++      verification: "来源网站需要验证，已暂停自动读取。",
++      blocked: "来源网站暂时限制访问，已暂停自动读取。",
++      unresolved: "未能核对原文，请使用原始分享链接。",
++      failed: "未取得完整文字，请查看原文。",
++    };
++    return <p className="summary-placeholder">{messages[note.status]}</p>;
++  }
+   if (content.summaryStatus === "processing") {
+     return <p className="summary-placeholder">摘要仍在补全，原文已可查看。</p>;
+   }
+@@ -57,9 +76,17 @@
+         </time>
+       </div>
+       <h2>{content.title}</h2>
+-      <section aria-label="AI 生成摘要" className="ai-summary">
++      <section aria-label={content.reading ? "原文解析" : "AI 生成摘要"} className="ai-summary">
+         <div className="ai-summary__label">
+-          <EnrichmentBadge status={content.summaryStatus} />
++          {content.reading?.status === "ready" ? (
++            <span className="status-label status-label--ready">
++              {content.summary ? "原文要点" : "已读正文"} · {content.reading.characters} 字
++            </span>
++          ) : content.reading?.status === "media" ? (
++            <span className="status-label status-label--unavailable">图片或视频</span>
++          ) : content.reading && !content.summary ? (
++            <span className="status-label status-label--processing">原文解析</span>
++          ) : <EnrichmentBadge status={content.summaryStatus} />}
+         </div>
+         <Summary content={content} />
+       </section>
+--- a/apps/web/src/lib/attention.ts
++++ b/apps/web/src/lib/attention.ts
+@@ -41,6 +41,10 @@
+ }
+
+ export interface PublicContent {
++  reading?: {
++    status: "ready" | "media" | "pending" | "reading" | "needs_login" | "verification" | "blocked" | "unresolved" | "failed";
++    characters: number;
++  };
+   id: string;
+   title: string;
+   summary: string | null;
+--- a/apps/web/src/server/collection-service.ts
++++ b/apps/web/src/server/collection-service.ts
+@@ -54,6 +54,7 @@
+ import { z } from "zod";
+
+ import { enrichmentResponseFields } from "./content-enrichment-decision";
++import { localDecision, ownedCardColumn, readCard } from "./owner-card";
+
+ export { enrichmentResponseFields } from "./content-enrichment-decision";
+
+@@ -305,7 +306,7 @@
+   return parsed.href;
+ }
+
+-async function resolveCandidate(rawUrl: string): Promise<ResolvedCandidate | null> {
++async function resolveCandidate(rawUrl: string, db: AttentionDatabase, accountId: string): Promise<ResolvedCandidate | null> {
+   let currentUrl = rawUrl;
+   let match = classifySourceUrl(currentUrl);
+   if (!match) return null;
+@@ -338,6 +339,32 @@
+   const initialMatch = match;
+   const initialIdentity =
+     match.adapter.identity(rawUrl) ?? genericWebAdapter.identity(rawUrl);
++  // Official direct links already carry the article identity. Resolve a
++  // short link normally, but don't let a verification redirect replace
++  // an owner's valid canonical URL before a collection can even be saved.
++  if (process.env.ATTENTION_OWNER_CARDS === "on" && initialIdentity &&
++      initialMatch.classification.kind === "content" && parsedCurrent.protocol === "https:" &&
++      !parsedCurrent.port && !parsedCurrent.username && !parsedCurrent.password &&
++      ((initialSource === "wechat_official_article" && parsedCurrent.hostname === "mp.weixin.qq.com" &&
++        (/^\/s\/[A-Za-z0-9_-]{20,40}\/?$/u.test(parsedCurrent.pathname) ||
++          (parsedCurrent.pathname === "/s" && ["__biz", "mid", "idx"].every(k => parsedCurrent.searchParams.getAll(k).length === 1) &&
++           /^[A-Za-z0-9+/=_-]{1,128}$/u.test(parsedCurrent.searchParams.get("__biz") ?? "") &&
++           /^\d{1,20}$/u.test(parsedCurrent.searchParams.get("mid") ?? "") && /^\d{1,6}$/u.test(parsedCurrent.searchParams.get("idx") ?? "")))) ||
++       (initialSource === "xiaohongshu" && ["www.xiaohongshu.com", "xiaohongshu.com"].includes(parsedCurrent.hostname) &&
++        /^\/(?:explore|discovery\/item)\/[a-f0-9]{24}\/?$/u.test(parsedCurrent.pathname)))) {
++    const enabled = await db.transaction(async (tx) => {
++      await setAccountContext(tx, accountId);
++      const [decision] = await tx.execute(sql`SELECT attention_cards.local_source(${initialSource}::text) AS enabled`);
++      return decision?.enabled === true;
++    });
++    if (enabled) {
++      const pinned = fallbackDirectCandidate(initialIdentity.normalizedUrl, initialMatch);
++      if (pinned) {
++        const selected = selectCandidateOutboundUrl(initialIdentity, rawUrl);
++        return { ...pinned, observedUrl: selected, selectedUrl: selected, outboundUrl: selected };
++      }
++    }
++  }
+   let redirectChain: string[];
+   try {
+     const resolved = await resolveExternalUrl(currentUrl, initialSource);
+@@ -568,6 +595,13 @@
+   };
+ }
+
++async function readerFor(tx: Pick<AttentionDatabase, "select">, id: string) {
++  if (process.env.ATTENTION_OWNER_CARDS !== "on") return null;
++  const [row] = await tx.select({ card: ownedCardColumn() }).from(collections)
++    .where(eq(collections.id, id)).limit(1);
++  return readCard(row?.card);
++}
++
+ async function establishedResponse(
+   db: AttentionDatabase,
+   principal: CollectionPrincipal,
+@@ -576,7 +610,7 @@
+   if (!attempt.resultContentId || !attempt.resultCollectionId) {
+     throw new Error("terminal_attempt_missing_result");
+   }
+-  const { collection, content } = await db.transaction(async (tx) => {
++  const { collection, content, reader } = await db.transaction(async (tx) => {
+     await tx.execute(
+       sql`select set_config('app.account_id', ${principal.accountId}, true)`,
+     );
+@@ -595,7 +629,7 @@
+         ),
+       )
+       .limit(1);
+-    return { collection, content };
++    return { collection, content, reader: collection ? await readerFor(tx, collection.id) : null };
+   });
+   if (!content || !collection) throw new Error("terminal_attempt_result_missing");
+
+@@ -606,7 +640,7 @@
+     .parse(attempt.status);
+   return CollectorResponseSchema.parse({
+     ...baseResponse(attempt),
+-    ...enrichmentResponseFields(content, content.outboundUrl),
++    ...(localDecision(reader) ?? enrichmentResponseFields(content, content.outboundUrl)),
+     content_id: content.id,
+     collection_id: collection.id,
+     content_type: contentType,
+@@ -1105,7 +1139,11 @@
+         .set({ enrichmentStatus: "partial", updatedAt: now })
+         .where(eq(contents.id, contentResult.content.id));
+     }
+-    await tx
++    const reader = await readerFor(tx, collectionResult.collection.id);
++    // WeChat's cloud request can itself hit a challenge. Use the approved
++    // anonymous device instead. For XHS the ordinary public metadata job
++    // can still supply a missing title, without using any account session.
++    if (reader?.site !== "wx") await tx
+       .insert(jobs)
+       .values({
+         idempotencyKey: `content.metadata.v1:${contentResult.content.id}`,
+@@ -1133,15 +1171,15 @@
+     if (!updatedAttempt) {
+       throw new CollectionServiceError("attempt_lease_lost", 409);
+     }
+-    return { collectionResult, contentResult, status, publicReadUrl };
++    return { collectionResult, contentResult, status, publicReadUrl, reader };
+   });
+
+   return CollectorResponseSchema.parse({
+     ...baseResponse(attempt),
+-    ...enrichmentResponseFields(
++    ...(localDecision(established.reader) ?? enrichmentResponseFields(
+       established.contentResult.content,
+       established.publicReadUrl,
+-    ),
++    )),
+     collection_id: established.collectionResult.collection.id,
+     content_id: established.contentResult.content.id,
+     content_type: candidate.identity.contentType,
+@@ -1193,7 +1231,7 @@
+   const resolved = new Map<string, ResolvedCandidate>();
+   for (const candidate of extracted) {
+     try {
+-      const result = await resolveCandidate(candidate.url);
++      const result = await resolveCandidate(candidate.url, db, principal.accountId);
+       if (result) resolved.set(result.identity.dedupeKey, result);
+     } catch (error) {
+       if (error instanceof CandidateUnsafeError) {
+@@ -1274,7 +1312,7 @@
+   }
+   let resolvedSelected: ResolvedCandidate | null;
+   try {
+-    resolvedSelected = await resolveCandidate(selected.url);
++    resolvedSelected = await resolveCandidate(selected.url, db, principal.accountId);
+   } catch (error) {
+     if (error instanceof CandidateUnsafeError) {
+       throw new CollectionServiceError("unsafe_target", 422);
+--- a/apps/web/src/server/collection-status-service.ts
++++ b/apps/web/src/server/collection-status-service.ts
+@@ -1,3 +1,4 @@
++import { localDecision, ownedCardColumn, readCard } from "./owner-card";
+ import "server-only";
+
+ import {
+@@ -184,6 +185,7 @@
+     await setAccountContext(tx, accountId);
+     const [row] = await tx
+       .select({
++        ownerCard: ownedCardColumn(),
+         collectedAt: collections.collectedAt,
+         aiSummary: contents.aiSummary,
+         collectionId: collections.id,
+@@ -220,6 +222,8 @@
+       .limit(1);
+     if (!row) return null;
+
++    const reading=readCard(row.ownerCard);
++    const completed=reading?.state==="ready"||reading?.state==="media";
+     const effectivelyPublic = isEffectivelyPublic(
+       {
+         collectedAt: row.collectedAt,
+@@ -281,7 +285,9 @@
+         public_safety_status: row.publicSafetyStatus,
+         source: row.source,
+         takedown_status: row.takedownStatus,
+-        title: row.title,
++        title: (completed && reading.title) || row.title,
++        ...localDecision(reading),
++        ...(completed ? { enrichment_status: "complete" as const } : {}),
+         updated_at: row.contentUpdatedAt.toISOString(),
+       },
+     };
+--- a/apps/web/src/server/content-queries.ts
++++ b/apps/web/src/server/content-queries.ts
+@@ -1,3 +1,4 @@
++import { ownedCardColumn, publicCardColumn, presentCard } from "./owner-card";
+ import type {
+   CollectionItem,
+   EnrichmentStatus,
+@@ -93,6 +94,7 @@
+       await tx.execute(sql`select set_config('app.account_id', ${accountId}, true)`);
+       return tx
+         .select({
++          ownerCard: ownedCardColumn(),
+           aiSummary: contents.aiSummary,
+           aiTags: contents.aiTags,
+           author: contents.author,
+@@ -165,6 +167,7 @@
+       tags: derivedVisible ? row.aiTags : [],
+       title: row.title ?? fallbackTitle(row.outboundUrl, source.name),
+       visibility: row.visibility,
++      ...presentCard(row.ownerCard, row.source, blocked),
+     };
+   });
+ }
+@@ -174,6 +177,7 @@
+ ): Promise<PublicContent[]> {
+   const rows = await db
+     .select({
++      ownerCard: publicCardColumn(),
+       aiSummary: publicContentsCurrent.aiSummary,
+       aiTags: publicContentsCurrent.aiTags,
+       author: publicContentsCurrent.author,
+@@ -234,6 +238,7 @@
+         summaryStatus: uiSummaryStatus(row.summaryStatus),
+         tags: row.aiTags,
+         title: row.title ?? fallbackTitle(row.outboundUrl, source.name),
++        ...presentCard(row.ownerCard, row.source),
+       },
+       stableHandles: new Set([row.stableHandle]),
+     });
+--- /dev/null
++++ b/apps/web/src/server/owner-card.ts
+@@ -0,0 +1,66 @@
++import { collections, publicContentsCurrent, sql } from "@attention/db";
++import { z } from "zod";
++import type { PublicContent } from "../lib/attention";
++import type { EnrichmentResponseFields } from "./content-enrichment-decision";
++
++// OFF unless the separately installed database extension is present.
++// Project only presentation data returned by the matching DB policy.
++export function ownedCardColumn() {
++  return process.env.ATTENTION_OWNER_CARDS === "on"
++    ? sql<unknown>`attention_cards.mine(${collections.id})`
++    : sql<unknown>`NULL::jsonb`;
++}
++export function publicCardColumn() {
++  return process.env.ATTENTION_OWNER_CARDS === "on"
++    ? sql<unknown>`attention_cards.shared_card(${publicContentsCurrent.id})`
++    : sql<unknown>`NULL::jsonb`;
++}
++
++const shortText = (max: number) =>
++  z.string().min(1).refine((s) => Array.from(s).length <= max && !/https?:|www\.|xsec_|[\n\r\t]/iu.test(s));
++
++const schema = z.object({
++  state: z.enum(["pending","reading","ready","media","unresolved","needs_login","verification","blocked","failed"]),
++  site: z.enum(["xhs","wx"]),
++  chars: z.number().int().min(0).max(80000),
++  title: shortText(180).optional(),
++  brief: shortText(160).optional(),
++  tags: z.array(shortText(24)).max(5),
++}).strict();
++
++export function readCard(value: unknown) {
++  if (!value) return null;
++  const result=schema.safeParse(value);
++  if(!result.success)return null;
++  const v=result.data;
++  if((v.state==="ready") !== (v.chars>0))return null;
++  if(v.brief && (v.state!=="ready"||Array.from(v.brief).length>Math.floor(v.chars*2/3)))return null;
++  return v;
++}
++
++// The local reader owns the entire lifecycle. Even during a pause or after
++// an unsuccessful read, never ask the calling agent to generate a summary.
++export function localDecision(value: unknown): EnrichmentResponseFields | undefined {
++  const v=readCard(value);
++  if(!v)return undefined;
++  return {
++    enrichment_action: v.brief ? "reuse_summary" : "none",
++    summary_status: v.brief ? "ready" : v.state==="pending" || v.state==="reading" ? "pending" : "unavailable",
++    public_read_url: null,
++  };
++}
++
++export function presentCard(value: unknown, source: string, blocked=false): Partial<PublicContent> {
++  const v=readCard(value);
++  if(!v||blocked||source!==(v.site==="xhs"?"xiaohongshu":"wechat_official_article"))return {};
++  const success=v.state==="ready"||v.state==="media";
++  const result:Partial<PublicContent>={
++    reading:{status:v.state,characters:v.chars},
++  };
++  if(!success)return result;
++  if(v.title)result.title=v.title;
++  result.tags=v.tags;
++  result.summary=v.brief??null;
++  result.summaryStatus=v.brief?"ready":"unavailable";
++  return result;
++}
+--- a/apps/web/src/server/sync-service.ts
++++ b/apps/web/src/server/sync-service.ts
+@@ -1,3 +1,4 @@
++import { ownedCardColumn, readCard } from "./owner-card";
+ import {
+   and,
+   asc,
+@@ -69,6 +70,7 @@
+       await tx.execute(sql`select set_config('app.account_id', ${accountId}, true)`);
+       return tx
+         .select({
++          ownerCard: ownedCardColumn(),
+           collectionId: collectionEvents.collectionId,
+           contentId: collectionEvents.contentId,
+           eventId: collectionEvents.id,
+@@ -111,16 +113,18 @@
+   return {
+     events: selected.map((row) => {
+       const derivedVisible = capabilities.isMember || row.publicContentId !== null;
++      const note=readCard(row.ownerCard);
++      const completed=note?.state==="ready"||note?.state==="media";
+       return {
+         collection_id: row.collectionId,
+         content: {
+           content_id: row.contentId,
+           original_url: row.outboundUrl,
+           source: row.source,
+-          summary: derivedVisible ? row.summary : null,
+-          summary_status: derivedVisible ? row.summaryStatus : "unavailable",
+-          tags: derivedVisible ? row.tags : [],
+-          title: row.title,
++          summary: completed ? note.brief ?? null : derivedVisible ? row.summary : null,
++          summary_status: completed ? (note.brief ? "ready" as const : "unavailable" as const) : derivedVisible ? row.summaryStatus : "unavailable",
++          tags: completed ? note.tags : derivedVisible ? row.tags : [],
++          title: (completed && note.title) || row.title,
+         },
+         event_id: row.eventId,
+         event_type: row.eventType,

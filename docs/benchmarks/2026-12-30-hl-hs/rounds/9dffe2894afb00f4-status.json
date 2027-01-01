@@ -1,0 +1,54 @@
+{
+  "gateway": {
+    "model": "deepseek-flash",
+    "configured": true,
+    "used": 9
+  },
+  "budget": {
+    "used": 6,
+    "limit": 12,
+    "windowHours": 24
+  },
+  "lanes": [
+    {
+      "lane": "wechat_official_article",
+      "stage": "shadow",
+      "rounds": 1,
+      "outcome": "shadow",
+      "tests": 1,
+      "calls": 2,
+      "devFixed": 13,
+      "audit": {
+        "fixed": 13,
+        "broken": 0,
+        "remaining": 5,
+        "landmarks": {
+          "hits": 51,
+          "total": 55,
+          "lost": [],
+          "displaced": 0
+        }
+      }
+    },
+    {
+      "lane": "xiaohongshu",
+      "stage": "shadow",
+      "rounds": 1,
+      "outcome": "no_gain",
+      "tests": 0,
+      "calls": 2,
+      "devFixed": 0,
+      "audit": null
+    },
+    {
+      "lane": "generic_web",
+      "stage": "shadow",
+      "rounds": 1,
+      "outcome": "no_gain",
+      "tests": 0,
+      "calls": 2,
+      "devFixed": 0,
+      "audit": null
+    }
+  ]
+}

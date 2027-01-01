@@ -1,0 +1,78 @@
+{
+  "errors": 0,
+  "gateway": {
+    "configured": true,
+    "model": "deepseek-flash",
+    "used": 10
+  },
+  "lanes": {
+    "generic_web": {
+      "active": "baseline",
+      "compared": 0,
+      "losses": 0,
+      "policy": "a0fe65153b188e53",
+      "rounds": 2,
+      "served": 0,
+      "stage": "shadow",
+      "tests": 1,
+      "wins": 0
+    },
+    "wechat_official_article": {
+      "active": "baseline",
+      "compared": 0,
+      "losses": 0,
+      "policy": "0ac6de6d8b41a455",
+      "rounds": 1,
+      "served": 0,
+      "stage": "shadow",
+      "tests": 1,
+      "wins": 0
+    },
+    "xiaohongshu": {
+      "active": "baseline",
+      "compared": 0,
+      "losses": 0,
+      "policy": "4b904285324ea2ec",
+      "rounds": 1,
+      "served": 0,
+      "stage": "shadow",
+      "tests": 1,
+      "wins": 0
+    }
+  },
+  "limits": {
+    "canary": 12,
+    "maxMs": 50,
+    "percent": 10,
+    "shadow": 24,
+    "wins": 3
+  },
+  "mode": "auto",
+  "requireAgentCode": true,
+  "services": {
+    "compatibility": {
+      "restarts": 0,
+      "running": true
+    },
+    "fetcher": {
+      "restarts": 0,
+      "running": true
+    },
+    "learner": {
+      "restarts": 0,
+      "running": true
+    },
+    "web": {
+      "restarts": 0,
+      "running": true
+    },
+    "worker": {
+      "restarts": 0,
+      "running": true
+    },
+    "writer": {
+      "restarts": 0,
+      "running": true
+    }
+  }
+}

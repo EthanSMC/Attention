@@ -1,0 +1,352 @@
+{
+  "active": "baseline",
+  "agent": {
+    "attempts": [
+      {
+        "broken": 1,
+        "eligible": false,
+        "failures": [
+          "geometry-0/keep-2",
+          "geometry-1/keep-2",
+          "geometry-2/keep-2",
+          "geometry-3/keep-2"
+        ],
+        "gain": 14,
+        "id": "correction.condition.definition.section.measurement.wxFooter-160-3-1a81f3e5dffe793b",
+        "patch": {
+          "code": [
+            "when any middle 1 take 1 width 160 score 2*spread+1*density-1*pos",
+            "when any tail 1 take 1 width 160 score 2*spread+1*last-1*pos",
+            "when measurement middle 1 take 1 width 96 score 1*count+1*rare-1*pos",
+            "trim wxFooter after 32"
+          ],
+          "test": {
+            "blocks": 52,
+            "points": [
+              [
+                "correction",
+                14
+              ],
+              [
+                "definition",
+                38
+              ],
+              [
+                "measurement",
+                63
+              ],
+              [
+                "condition",
+                87
+              ]
+            ]
+          }
+        },
+        "publicLosses": 1,
+        "remaining": 4,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 0
+      },
+      {
+        "broken": 1,
+        "eligible": false,
+        "failures": [
+          "geometry-0/keep-3",
+          "geometry-2/keep-3",
+          "control/noise-0"
+        ],
+        "gain": 15,
+        "id": "correction.condition.definition.section.measurement.wxFooter-160-3-3003f9fd3f48c45e",
+        "patch": {
+          "code": [
+            "when any all 1 take 2 width 128 score 3*spread+1*density-1*pos",
+            "when measurement all 1 take 1 width 96 score 1*count+1*rare-1*pos",
+            "when condition tail 1 take 1 width 96 score 1*edge+1*last-1*pos",
+            "trim wxFooter after 48"
+          ],
+          "test": {
+            "blocks": 40,
+            "points": [
+              [
+                "correction",
+                12
+              ],
+              [
+                "condition",
+                37
+              ],
+              [
+                "section",
+                61
+              ],
+              [
+                "measurement",
+                86
+              ]
+            ]
+          }
+        },
+        "publicLosses": 1,
+        "remaining": 3,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 0
+      },
+      {
+        "broken": 1,
+        "eligible": false,
+        "failures": [],
+        "gain": 18,
+        "id": "correction.condition.definition.section.measurement.wxFooter-160-3-fba15d20fc97cf1f",
+        "patch": {
+          "code": [
+            "when any middle 1 take 1 width 160 score 2*spread+1*count-1*pos",
+            "when any middle 1 take 1 width 128 score 2*spread+1*rare-1*pos",
+            "when any tail 1 take 1 width 128 score 1*spread+1*last-1*pos",
+            "trim wxFooter after 32"
+          ],
+          "test": {
+            "blocks": 64,
+            "points": [
+              [
+                "definition",
+                13
+              ],
+              [
+                "correction",
+                36
+              ],
+              [
+                "measurement",
+                64
+              ],
+              [
+                "section",
+                88
+              ]
+            ]
+          }
+        },
+        "publicLosses": 1,
+        "remaining": 0,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 0
+      },
+      {
+        "broken": 1,
+        "eligible": false,
+        "failures": [],
+        "gain": 18,
+        "id": "correction.condition.definition.section.measurement.wxFooter-160-3-9dc2532308f25fb3",
+        "patch": {
+          "code": [
+            "when any all 1 take 2 width 128 score 3*spread+1*density-1*pos",
+            "when any tail 1 take 1 width 96 score 2*last+1*edge-1*pos",
+            "when measurement all 1 take 1 width 96 score 1*count+1*rare-1*pos",
+            "trim wxFooter after 32"
+          ],
+          "test": {
+            "blocks": 44,
+            "points": [
+              [
+                "correction",
+                13
+              ],
+              [
+                "condition",
+                36
+              ],
+              [
+                "measurement",
+                62
+              ],
+              [
+                "section",
+                88
+              ]
+            ]
+          }
+        },
+        "publicLosses": 1,
+        "remaining": 0,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 0
+      },
+      {
+        "broken": 0,
+        "eligible": true,
+        "failures": [
+          "geometry-0/keep-2",
+          "geometry-1/keep-2",
+          "geometry-2/keep-2",
+          "geometry-3/keep-2",
+          "control/noise-0"
+        ],
+        "gain": 13,
+        "id": "correction.condition.definition.section.measurement.wxFooter-160-3-c1225f3b8730302f",
+        "patch": {
+          "code": [
+            "when any all 1 take 1 width 160 score 2*spread+1*rare-1*pos",
+            "when any tail 1 take 1 width 128 score 2*last+1*count-1*pos",
+            "when measurement middle 1 take 1 width 96 score 2*spread+1*count-1*pos",
+            "trim wxFooter after 48"
+          ],
+          "test": {
+            "blocks": 56,
+            "points": [
+              [
+                "definition",
+                12
+              ],
+              [
+                "correction",
+                38
+              ],
+              [
+                "measurement",
+                66
+              ],
+              [
+                "condition",
+                87
+              ]
+            ]
+          }
+        },
+        "publicLosses": 0,
+        "remaining": 5,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 0
+      },
+      {
+        "broken": 1,
+        "eligible": false,
+        "failures": [
+          "control/noise-0"
+        ],
+        "gain": 17,
+        "id": "correction.condition.definition.section.measurement.wxFooter-160-3-ae1f39dc4e90f8a0",
+        "patch": {
+          "code": [
+            "when any all 1 take 2 width 96 score 2*pos+1*last",
+            "when any middle 1 take 1 width 96 score 2*edge+1*rare-1*pos",
+            "when correction tail 1 take 1 width 96 score 1*last+1*rare-1*pos",
+            "trim wxFooter after 48"
+          ],
+          "test": {
+            "blocks": 60,
+            "points": [
+              [
+                "section",
+                14
+              ],
+              [
+                "correction",
+                37
+              ],
+              [
+                "measurement",
+                63
+              ],
+              [
+                "condition",
+                86
+              ]
+            ]
+          }
+        },
+        "publicLosses": 1,
+        "remaining": 1,
+        "removed": 0,
+        "testFixed": 1,
+        "testRemaining": 0
+      }
+    ],
+    "audit": {
+      "broken": 0,
+      "fixed": 13,
+      "landmarks": {
+        "displaced": 0,
+        "hits": 51,
+        "lost": [],
+        "total": 55
+      },
+      "remaining": 5
+    },
+    "calls": [
+      {
+        "accepted": 3,
+        "completionTokens": 365,
+        "digest": "610225f7de33312514bbf7cf89e3663260fbd87b63ebf5c3c861bfc3a529920c",
+        "model": "deepseek-flash",
+        "phase": "draft",
+        "promptTokens": 1333
+      },
+      {
+        "accepted": 3,
+        "completionTokens": 358,
+        "digest": "a309d94737196fdce024b38e325857668dff9c42d06cea89704a432102492046",
+        "model": "deepseek-flash",
+        "phase": "revise",
+        "promptTokens": 1867
+      }
+    ],
+    "chosen": {
+      "broken": 0,
+      "eligible": true,
+      "failures": [
+        "geometry-0/keep-2",
+        "geometry-1/keep-2",
+        "geometry-2/keep-2",
+        "geometry-3/keep-2",
+        "control/noise-0"
+      ],
+      "gain": 13,
+      "id": "correction.condition.definition.section.measurement.wxFooter-160-3-0ac6de6d8b41a455",
+      "patch": {
+        "code": [
+          "when any all 1 take 1 width 160 score 2*spread+1*rare-1*pos",
+          "when any tail 1 take 1 width 128 score 2*last+1*count-1*pos",
+          "when measurement middle 1 take 1 width 96 score 2*spread+1*count-1*pos"
+        ],
+        "test": {
+          "blocks": 56,
+          "points": [
+            [
+              "definition",
+              12
+            ],
+            [
+              "correction",
+              38
+            ],
+            [
+              "measurement",
+              66
+            ],
+            [
+              "condition",
+              87
+            ]
+          ]
+        }
+      },
+      "publicLosses": 0,
+      "remaining": 5,
+      "removed": 1,
+      "testFixed": 1,
+      "testRemaining": 0
+    },
+    "model": "deepseek-flash",
+    "verdict": "shadow"
+  },
+  "at": 1798645389652,
+  "candidate": "correction.condition.definition.section.measurement.wxFooter-160-3-0ac6de6d8b41a455",
+  "reason": "agent_trial",
+  "round": 2,
+  "stage": "shadow"
+}

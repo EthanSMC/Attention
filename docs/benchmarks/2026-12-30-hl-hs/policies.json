@@ -1,0 +1,50 @@
+{
+  "wechat_official_article": {
+    "ops": [
+      "correction",
+      "condition",
+      "definition",
+      "section",
+      "measurement",
+      "wxFooter"
+    ],
+    "picks": 3,
+    "context": 160,
+    "code": [
+      "when any all 1 take 1 width 160 score 2*spread+1*rare-1*pos",
+      "when any tail 1 take 1 width 128 score 2*last+1*count-1*pos",
+      "when measurement middle 1 take 1 width 96 score 2*spread+1*count-1*pos"
+    ]
+  },
+  "xiaohongshu": {
+    "ops": [
+      "correction",
+      "condition",
+      "definition",
+      "section",
+      "measurement",
+      "noteFooter"
+    ],
+    "picks": 3,
+    "context": 160,
+    "code": [
+      "when any all 1 take 1 width 96 score 2*edge+1*rare",
+      "when any all 1 take 1 width 96 score 2*first+1*last",
+      "trim noteFooter after 32"
+    ]
+  },
+  "generic_web": {
+    "ops": [
+      "correction",
+      "condition",
+      "definition",
+      "section",
+      "measurement"
+    ],
+    "picks": 3,
+    "context": 160,
+    "code": [
+      "when any all 1 take 1 width 96 score 2*edge-1*last"
+    ]
+  }
+}

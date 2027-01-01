@@ -12,6 +12,10 @@ Attention 不试图用 AI 生产更多内容，而是让人的判断成为过滤
 
 ## 当前版本
 
+线上入口为 [Attention](https://attention.noveltystudio.cn/) 和 [生产 MCP](https://attention.noveltystudio.cn/mcp)。阅读服务已接入 DeepSeek V4.1 Flash，由模型根据匿名反馈编写选段策略与合成测试，服务独立回放和验证。模型不接收用户文章。参见 [HL + HS 上线验收](docs/benchmarks/2026-12-30-hl-hs/REPORT.md) 与 [运维说明](docs/reader-hl-operations.md)。
+
+[读取器实验环境](tools/reader-lab/README.md)允许编码智能体独立设计页面识别、段落分组和证据选择算法。候选程序在断网容器内回放，只生成审核记录，不会替换生产读取器。
+
 Attention 是一个“人筛选，AI 整理”的收藏与公开信息层。当前仓库已经形成账号体系首版：Guest 公开预览、邮箱验证码注册/登录、注册即 Member、Filter 公开供给、OAuth + PKCE、API Key、Hosted MCP、云同步、Consumer 裂变、Filter 年卡兑换和续费积分账本都执行真实的服务端身份与权限判断。第一期不提供官方 Hosted Agent 或 Hosted Channel；用户使用自己的 Agent，Attention 交付 Skill、MCP、OAuth 与 Local Channel Runtime 基础设施。
 
 第一期范围以 [`docs/first-release-scope.md`](docs/first-release-scope.md) 为唯一口径。系统架构与 Attention MCP 见 [`docs/architecture.md`](docs/architecture.md)；本地 Agent、Desktop 交互与 iLink Runtime 边界见 [`Local Agent Channel Runtime 设计`](docs/superpowers/specs/2026-08-07-local-agent-channel-runtime-design.md)。当前账号、注册 Member、OAuth、云同步和增长机制的产品决策见 [`账号与会员设计`](docs/superpowers/specs/2026-08-04-attention-identity-membership-growth-design.md)。Web 视觉 token、组件和交互规则见 [`docs/design-system.md`](docs/design-system.md)；机器可读设计基线见 [`DESIGN.md`](DESIGN.md)，产品上下文见 [`PRODUCT.md`](PRODUCT.md)，设置页审查见 [`docs/settings-design-audit.md`](docs/settings-design-audit.md)。

@@ -1,3 +1,4 @@
+import { ownedCardColumn, readCard } from "./owner-card";
 import {
   and,
   asc,
@@ -69,6 +70,7 @@ export async function pullSyncEvents(
       await tx.execute(sql`select set_config('app.account_id', ${accountId}, true)`);
       return tx
         .select({
+          ownerCard: ownedCardColumn(),
           collectionId: collectionEvents.collectionId,
           contentId: collectionEvents.contentId,
           eventId: collectionEvents.id,
@@ -111,16 +113,18 @@ export async function pullSyncEvents(
   return {
     events: selected.map((row) => {
       const derivedVisible = capabilities.isMember || row.publicContentId !== null;
+      const note=readCard(row.ownerCard);
+      const completed=note?.state==="ready"||note?.state==="media";
       return {
         collection_id: row.collectionId,
         content: {
           content_id: row.contentId,
           original_url: row.outboundUrl,
           source: row.source,
-          summary: derivedVisible ? row.summary : null,
-          summary_status: derivedVisible ? row.summaryStatus : "unavailable",
-          tags: derivedVisible ? row.tags : [],
-          title: row.title,
+          summary: completed ? note.brief ?? null : derivedVisible ? row.summary : null,
+          summary_status: completed ? (note.brief ? "ready" as const : "unavailable" as const) : derivedVisible ? row.summaryStatus : "unavailable",
+          tags: completed ? note.tags : derivedVisible ? row.tags : [],
+          title: (completed && note.title) || row.title,
         },
         event_id: row.eventId,
         event_type: row.eventType,

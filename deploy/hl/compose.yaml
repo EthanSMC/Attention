@@ -1,0 +1,67 @@
+# Overlay only the reader. Web, Worker, compatibility, PostgreSQL and
+# Nginx retain their original images, configuration, and network memberships.
+x-hl-labels: &hl-labels
+  com.attention.environment: production
+  com.attention.release: ${HL_READER_RELEASE:?missing reader release}
+
+services:
+  fetcher:
+    image: attention-production-fetcher:${HL_READER_RELEASE:?missing reader release}
+    labels: *hl-labels
+    environment:
+      ATTENTION_HL_CODING: deepseek
+  learner:
+    image: attention-production-fetcher:${HL_READER_RELEASE:?missing reader release}
+    labels: *hl-labels
+    environment:
+      ATTENTION_HL_CODING: deepseek
+    network_mode: none
+    volumes:
+      - writer-socket:/var/run/attention-writer:ro
+    healthcheck:
+      test: ["CMD", "node", "/app/hl.cjs", "status"]
+      interval: 45s
+      start_period: 5s
+      timeout: 8s
+      retries: 3
+  writer:
+    image: attention-production-fetcher:${HL_READER_RELEASE:?missing reader release}
+    command: ["node", "/app/hl.cjs", "gateway"]
+    labels: *hl-labels
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 200m
+    cpus: 0.25
+    pids_limit: 64
+    networks: [writer-outbound]
+    volumes:
+      - writer-socket:/var/run/attention-writer
+      - writer-quota:/var/lib/attention-writer
+      - type: bind
+        source: ${HL_SECRET_DIRECTORY:?missing credential directory}
+        target: /run/secrets
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      test: ["CMD", "node", "/app/hl.cjs", "gateway-health"]
+      interval: 30s
+      start_period: 8s
+      timeout: 6s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: 5m, max-file: "3" }
+
+networks:
+  writer-outbound: {}
+
+volumes:
+  history:
+    name: attention-production-reader-${HL_READER_RELEASE:?missing reader release}
+  writer-socket:
+    name: attention-production-hl-socket
+  writer-quota:
+    name: attention-production-hl-budget

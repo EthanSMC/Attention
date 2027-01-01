@@ -15,6 +15,7 @@
     "cli-artifact:sync": "pnpm --filter @attention/cli build && pnpm --filter @attention/cli exec tsx ../../scripts/sync-attention-cli-artifact.ts",
     "capabilities:check": "pnpm --filter @attention/cli exec tsx ../../scripts/sync-attention-capability-artifacts.ts --check",
     "capabilities:sync": "pnpm --filter @attention/cli exec tsx ../../scripts/sync-attention-capability-artifacts.ts",
+    "reader:bench": "pnpm --filter @attention/fetcher exec tsx bench/compare.ts",
     "dev": "pnpm --filter @attention/web dev",
     "dev:fetcher": "pnpm --filter @attention/fetcher dev",
     "dev:wechat": "pnpm --filter @attention/wechat-adapter dev",

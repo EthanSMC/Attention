@@ -1,0 +1,151 @@
+# Production runs alongside the existing PostgreSQL instance. This project
+# neither owns nor creates a database, and never receives migration credentials.
+name: attention-production
+
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "4" }
+  labels:
+    com.attention.environment: production
+    com.attention.release: ${HL_RELEASE:?missing release}
+
+x-web: &web
+  <<: *runtime
+  image: attention-production-web:${HL_RELEASE:?missing release}
+  cpus: 1.25
+  mem_limit: 1400m
+  depends_on:
+    fetcher: { condition: service_healthy }
+  networks: [application, database]
+
+services:
+  fetcher:
+    <<: *runtime
+    image: attention-production-fetcher:${HL_RELEASE:?missing release}
+    cpus: 0.75
+    mem_limit: 600m
+    environment:
+      FETCHER_HOST: 0.0.0.0
+      FETCHER_MAX_CONCURRENCY: ${FETCHER_MAX_CONCURRENCY:-16}
+      FETCHER_MAX_QUEUE: ${FETCHER_MAX_QUEUE:-32}
+      FETCHER_PORT: 4100
+      FETCHER_QUEUE_TIMEOUT_MS: ${FETCHER_QUEUE_TIMEOUT_MS:-1000}
+      FETCHER_SHARED_SECRET: ${FETCHER_SHARED_SECRET:?set FETCHER_SHARED_SECRET}
+      ATTENTION_HL_MODE: ${ATTENTION_HL_MODE:-auto}
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: ["history:/var/lib/attention-hl"]
+    networks: [application]
+
+  learner:
+    <<: *runtime
+    image: attention-production-fetcher:${HL_RELEASE:?missing release}
+    command: ["node", "/app/hl.cjs", "supervise"]
+    cpus: 0.35
+    mem_limit: 320m
+    depends_on:
+      fetcher: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    network_mode: none
+    volumes: ["history:/var/lib/attention-hl"]
+    healthcheck:
+      test: ["CMD", "node", "/app/hl.cjs", "status"]
+      interval: 60s
+      start_period: 15s
+      timeout: 8s
+      retries: 3
+
+  web:
+    <<: *web
+    ports: ["127.0.0.1:9280:3000"]
+    environment: &public
+      ATTENTION_ADMIN_EMAILS: ${ATTENTION_ADMIN_EMAILS:-}
+      ATTENTION_AUTH_SECRET: ${ATTENTION_AUTH_SECRET:?set ATTENTION_AUTH_SECRET}
+      ATTENTION_BILLING_CHECKOUT_WEBHOOK: ${ATTENTION_BILLING_CHECKOUT_WEBHOOK:-}
+      ATTENTION_BILLING_PROVIDER: ${ATTENTION_BILLING_PROVIDER:-}
+      ATTENTION_BILLING_WEBHOOK_SECRET: ${ATTENTION_BILLING_WEBHOOK_SECRET:-}
+      ATTENTION_CHANNEL_ADAPTER_SECRET: ${ATTENTION_CHANNEL_ADAPTER_SECRET:?set ATTENTION_CHANNEL_ADAPTER_SECRET}
+      ATTENTION_CHANNEL_PAIRING_SECRET: ${ATTENTION_CHANNEL_PAIRING_SECRET:?set ATTENTION_CHANNEL_PAIRING_SECRET}
+      ATTENTION_CHANNEL_RUNTIME_PUBLIC_URL: https://attention.noveltystudio.cn/api/runtime
+      ATTENTION_CHANNEL_SECRET: ${ATTENTION_CHANNEL_SECRET:?set ATTENTION_CHANNEL_SECRET}
+      ATTENTION_CONSUMER_INVITE_QUOTA: ${ATTENTION_CONSUMER_INVITE_QUOTA:-1}
+      ATTENTION_EMAIL_PROVIDER: ${ATTENTION_EMAIL_PROVIDER:-webhook}
+      ATTENTION_EMAIL_WEBHOOK_TOKEN: ${ATTENTION_EMAIL_WEBHOOK_TOKEN:-}
+      ATTENTION_EMAIL_WEBHOOK_URL: ${ATTENTION_EMAIL_WEBHOOK_URL:-}
+      ATTENTION_RESEND_FROM: ${ATTENTION_RESEND_FROM:-}
+      ATTENTION_RESEND_TEMPLATE_ID: ${ATTENTION_RESEND_TEMPLATE_ID:-}
+      ATTENTION_FILTER_REPORT_CASE_LIMIT_24H: ${ATTENTION_FILTER_REPORT_CASE_LIMIT_24H:-10}
+      ATTENTION_HMAC_SECRET: ${ATTENTION_HMAC_SECRET:?set ATTENTION_HMAC_SECRET}
+      ATTENTION_MCP_PUBLIC_URL: https://attention.noveltystudio.cn/mcp
+      ATTENTION_MCP_REQUESTS_PER_MINUTE: ${ATTENTION_MCP_REQUESTS_PER_MINUTE:-120}
+      ATTENTION_MEMBER_BILLING_INTERVAL_LABEL: ${ATTENTION_MEMBER_BILLING_INTERVAL_LABEL:-按年自动续费}
+      ATTENTION_MEMBER_FIRST_CHARGE_LABEL: ${ATTENTION_MEMBER_FIRST_CHARGE_LABEL:-价格待发布}
+      ATTENTION_MEMBER_PRICE_LABEL: ${ATTENTION_MEMBER_PRICE_LABEL:-价格待发布}
+      ATTENTION_OAUTH_REGISTRATION_HOURLY_LIMIT: ${ATTENTION_OAUTH_REGISTRATION_HOURLY_LIMIT:-100}
+      ATTENTION_OAUTH_REGISTRATION_SOURCE_HOURLY_LIMIT: ${ATTENTION_OAUTH_REGISTRATION_SOURCE_HOURLY_LIMIT:-10}
+      ATTENTION_SYNC_PUBLIC_URL: https://attention.noveltystudio.cn/api/sync
+      ATTENTION_TRUSTED_CLIENT_SOURCE_HEADER: ${ATTENTION_TRUSTED_CLIENT_SOURCE_HEADER:?set ATTENTION_TRUSTED_CLIENT_SOURCE_HEADER}
+      ATTENTION_WEB_DATABASE_ROLE: attention_web_runtime
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      FETCHER_BASE_URL: http://fetcher:4100
+      FETCHER_SHARED_SECRET: ${FETCHER_SHARED_SECRET:?set FETCHER_SHARED_SECRET}
+      NEXT_PUBLIC_APP_URL: https://attention.noveltystudio.cn
+      PUBLIC_FEED_PREVIEW_LIMIT: ${PUBLIC_FEED_PREVIEW_LIMIT:-20}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+
+  # Keep OAuth issuer and resource audience stable for previously paired clients.
+  compatibility:
+    <<: *web
+    cpus: 0.5
+    mem_limit: 768m
+    ports: ["127.0.0.1:9281:3000"]
+    environment:
+      <<: *public
+      NEXT_PUBLIC_APP_URL: https://attention-staging.noveltystudio.cn
+      ATTENTION_CHANNEL_RUNTIME_PUBLIC_URL: https://attention-staging.noveltystudio.cn/api/runtime
+      ATTENTION_MCP_PUBLIC_URL: https://attention-staging.noveltystudio.cn/mcp
+      ATTENTION_SYNC_PUBLIC_URL: https://attention-staging.noveltystudio.cn/api/sync
+
+  worker:
+    <<: *runtime
+    image: attention-production-worker:${HL_RELEASE:?missing release}
+    cpus: 0.75
+    mem_limit: 1024m
+    environment:
+      ATTENTION_AI_API_KEY: ${ATTENTION_AI_API_KEY:-}
+      ATTENTION_AI_BASE_URL: ${ATTENTION_AI_BASE_URL:-https://api.openai.com/v1}
+      ATTENTION_AI_MODEL: ${ATTENTION_AI_MODEL:-}
+      ATTENTION_AI_TIMEOUT_MS: ${ATTENTION_AI_TIMEOUT_MS:-20000}
+      ATTENTION_DIGEST_WORKER_ENABLED: ${ATTENTION_DIGEST_WORKER_ENABLED:-true}
+      ATTENTION_EMAIL_PROVIDER: webhook
+      ATTENTION_EMAIL_WEBHOOK_TOKEN: ${ATTENTION_EMAIL_WEBHOOK_TOKEN:-}
+      ATTENTION_EMAIL_WEBHOOK_URL: ${ATTENTION_EMAIL_WEBHOOK_URL:-}
+      ATTENTION_WORKER_DATABASE_ROLE: attention_worker_runtime
+      DIGEST_BATCH_SIZE: ${DIGEST_BATCH_SIZE:-50}
+      DIGEST_MAX_ATTEMPTS: ${DIGEST_MAX_ATTEMPTS:-8}
+      DIGEST_POLL_INTERVAL_MS: ${DIGEST_POLL_INTERVAL_MS:-60000}
+      FETCHER_BASE_URL: http://fetcher:4100
+      FETCHER_SHARED_SECRET: ${FETCHER_SHARED_SECRET:?set FETCHER_SHARED_SECRET}
+      NEXT_PUBLIC_APP_URL: https://attention.noveltystudio.cn
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?set WORKER_DATABASE_URL}
+    read_only: true
+    tmpfs: [/tmp]
+    depends_on:
+      fetcher: { condition: service_healthy }
+    networks: [application, database]
+
+volumes:
+  history:
+    name: attention-production-reader-v1
+
+networks:
+  application: {}
+  database:
+    external: true
+    name: ${ATTENTION_DATABASE_NETWORK:?existing internal database network required}

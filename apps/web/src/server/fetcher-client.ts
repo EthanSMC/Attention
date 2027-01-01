@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {ReadResultSchema, readFailurePolicy, type ReadRequest, type ReadResult} from "@attention/content-reader-contracts";
-import {classifyDocument, evidenceToReadResult, parseRetryAfter} from "@attention/content-reader";
+import {classifyDocument, evidenceToReadResult, parseRetryAfter, platformTarget} from "@attention/content-reader";
 import {parseAndValidateUrl, assertNoHttpsDowngrade} from "@attention/fetcher/url-policy";
 
 import {
@@ -105,7 +105,8 @@ export async function readExternalSource(request: ReadRequest,
     assertNoHttpsDowngrade(initial, target);
     signal.throwIfAborted();
     // Public DNS and connected-peer enforcement is attested by the authenticated legacy safeFetch response.
-    const evidence = classifyDocument({html, finalUrl: target.toString(), sourceKind: request.sourceKind, status: payload.status});
+    const evidence = classifyDocument({html, finalUrl: target.toString(), requestedUrl: request.url,
+      sourceKind: request.sourceKind, status: payload.status});
     return evidenceToReadResult(evidence, {...base, schema_version: 1, attempts: [{method: "static", duration_ms: Math.min(90_000, Math.round(performance.now() - started))}],
       sourceKind: request.sourceKind, finalUrl: target.toString(), readAt: new Date().toISOString(), exhausted: true,
       retryAfterMs: parseRetryAfter(payload.retryAfter, Date.now())});
@@ -116,6 +117,8 @@ export async function readExternalSource(request: ReadRequest,
   if (result.outcome === "ready") {
     if (result.source_kind !== request.sourceKind) throw new FetcherClientError("invalid_fetcher_response");
     assertNoHttpsDowngrade(parseAndValidateUrl(request.url, request.sourceKind), parseAndValidateUrl(result.final_public_url, request.sourceKind));
+    const platform = platformTarget(result.final_public_url, request.sourceKind, request.url);
+    if (platform && "code" in platform) throw new FetcherClientError("invalid_fetcher_response");
   }
   return result;
   } catch (error) {

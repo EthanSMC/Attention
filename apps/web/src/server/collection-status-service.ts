@@ -1,9 +1,11 @@
+import { localDecision, ownedCardColumn, readCard } from "./owner-card";
 import "server-only";
 
 import {
   and,
   CollectionRepositoryError,
   collections,
+  collectionPrivateEnrichments,
   contents,
   eq,
   filterProfiles,
@@ -91,6 +93,7 @@ export interface OwnedCollectionStatusResult {
 }
 
 export interface OwnedContentStatusResult {
+  private_enrichment?: { title: string; summary: string; summary_status: "ready"; evidence_visibility: "account_private" };
   community_moderation_status: "clear" | "hidden" | "pending_review";
   content_id: string;
   content_status: "active" | "merged";
@@ -184,8 +187,11 @@ async function loadOwnedCollectionStatus(
     await setAccountContext(tx, accountId);
     const [row] = await tx
       .select({
+        ownerCard: ownedCardColumn(),
         collectedAt: collections.collectedAt,
         aiSummary: contents.aiSummary,
+        privateTitle: collectionPrivateEnrichments.title,
+        privateSummary: collectionPrivateEnrichments.summary,
         collectionId: collections.id,
         collectionStatus: collections.collectionStatus,
         collectionUpdatedAt: collections.updatedAt,
@@ -210,6 +216,11 @@ async function loadOwnedCollectionStatus(
       })
       .from(collections)
       .innerJoin(contents, eq(contents.id, collections.contentId))
+      .leftJoin(collectionPrivateEnrichments, and(
+        eq(collectionPrivateEnrichments.collectionId, collections.id),
+        eq(collectionPrivateEnrichments.accountId, accountId),
+        eq(collectionPrivateEnrichments.sourceUrl, contents.outboundUrl),
+      ))
       .leftJoin(filterProfiles, eq(filterProfiles.accountId, collections.accountId))
       .where(
         and(
@@ -220,6 +231,8 @@ async function loadOwnedCollectionStatus(
       .limit(1);
     if (!row) return null;
 
+    const reading=readCard(row.ownerCard);
+    const completed=reading?.state==="ready"||reading?.state==="media";
     const effectivelyPublic = isEffectivelyPublic(
       {
         collectedAt: row.collectedAt,
@@ -262,6 +275,12 @@ async function loadOwnedCollectionStatus(
         visibility: row.visibility,
       },
       content: {
+        ...(row.privateTitle && row.privateSummary && row.collectionStatus === "active" &&
+          row.moderationStatus === "clear" && row.publicSafetyStatus === "allowed" &&
+          row.takedownStatus === "none" && row.communityModerationStatus === "clear" ? {
+            private_enrichment: { title: row.privateTitle, summary: row.privateSummary,
+              summary_status: "ready" as const, evidence_visibility: "account_private" as const },
+          } : {}),
         community_moderation_status: row.communityModerationStatus,
         content_id: row.contentId,
         content_status: row.contentStatus,
@@ -281,7 +300,9 @@ async function loadOwnedCollectionStatus(
         public_safety_status: row.publicSafetyStatus,
         source: row.source,
         takedown_status: row.takedownStatus,
-        title: row.title,
+        title: (completed && reading.title) || row.title,
+        ...localDecision(reading),
+        ...(completed ? { enrichment_status: "complete" as const } : {}),
         updated_at: row.contentUpdatedAt.toISOString(),
       },
     };

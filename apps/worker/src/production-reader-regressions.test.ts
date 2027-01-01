@@ -10,9 +10,9 @@ const context: ContentHandlerContext = {contentId: "00000000-0000-4000-8000-0000
   publishedAt: null, signal: new AbortController().signal, requestRef: "request", attemptRef: "attempt"};
 const secret = "synthetic-reader-secret-long-enough";
 const env = {FETCHER_BASE_URL: "http://127.0.0.1:4100", FETCHER_SHARED_SECRET: secret};
-function fixture(html: string, legacy = false) {
+function fixture(html: string, legacy = false, finalUrl = context.outboundUrl) {
   const app = createApp(secret, {browser: null, fetchOperation: async () => ({body: html, status: 200,
-    finalUrl: context.outboundUrl, redirects: [], contentType: "text/html"})});
+    finalUrl, redirects: [], contentType: "text/html"})});
   const completeJson = vi.fn(async (_input: Parameters<StructuredChatProvider["completeJson"]>[0]) => ({summary: "A grounded synthetic summary.", tags: ["fixture"]}));
   const handlers = createProductionHandlers({provider: {completeJson}, documentLoader: createFetcherDocumentLoader(env,
     async (url, init) => legacy && String(url).endsWith("/v1/read") ? new Response(null, {status: 404}) : app.request(String(url), init))});
@@ -20,6 +20,59 @@ function fixture(html: string, legacy = false) {
 }
 
 describe("reviewed production reader boundaries", () => {
+  it("does not summarize an older reader's false success on an error URL", async () => {
+    const response = ReadResultSchema.parse({
+      schema_version: 1, request_ref: "request", attempt_ref: "attempt", outcome: "ready", source_kind: "xiaohongshu",
+      final_public_url: "https://www.xiaohongshu.com/404", attempts: [{method: "static", duration_ms: 5}],
+      evidence_kind: "article", metadata: {author: null, title: null, description: null, published_at: null},
+      extraction_method: "readability", read_at: "2026-12-30T10:00:00.000Z", temporary_text: "假正文", truncated: false,
+    });
+    const completeJson = vi.fn();
+    const handlers = createProductionHandlers({provider: {completeJson},
+      documentLoader: createFetcherDocumentLoader(env, async () => Response.json(response))});
+    await expect(handlers.summary({ ...context, source: "xiaohongshu", outboundUrl: "https://www.xiaohongshu.com/explore/abc123" }))
+      .rejects.toMatchObject({code: "source_not_found"});
+    expect(completeJson).not.toHaveBeenCalled();
+  });
+  it.each([false, true])("never sends a platform gate or a different note to the model (legacy=%s)", async legacy => {
+    const wechat = "https://mp.weixin.qq.com/s/fixture";
+    const xhs = "https://www.xiaohongshu.com/explore/abc123";
+    for (const [source, outboundUrl, target, html, code] of [
+      ["wechat_official_article", wechat, wechat, '<div class="weui-msg">环境异常，完成验证后继续</div>', "verification_required"],
+      ["xiaohongshu", xhs, xhs, '<div class="login-modal">登录后查看完整笔记</div>', "login_required"],
+      ["xiaohongshu", xhs, "https://www.xiaohongshu.com/404", "<main>其他推荐笔记</main>", "source_not_found"],
+      ["xiaohongshu", xhs, xhs.replace("abc123", "other999"), "<main>其他推荐笔记</main>", "unsafe_source"],
+    ] as const) {
+      const {handlers, completeJson} = fixture(html + '<div id="detail-desc">这是另一篇笔记</div>', legacy, target);
+      await expect(handlers.summary({ ...context, source, outboundUrl })).rejects.toMatchObject({ code });
+      expect(completeJson).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([false, true])("preserves WeChat caveats and reports the gap in long input (legacy=%s)", async legacy => {
+    const outboundUrl = "https://mp.weixin.qq.com/s/fixture";
+    const ctx = { ...context, source: "wechat_official_article", outboundUrl };
+    const html = '<h1 id="activity-name">年度复盘</h1><a id="js_name">示例实验室</a><div id="js_content">' +
+      "年初计划。" + "按季度抽检过往记录，核对每次测量结果。".repeat(900) + "年末更正：不包括海外样本。</div>" +
+      '<div id="js_cmt_area">读者留言。</div>';
+    const {handlers, completeJson} = fixture(html, legacy, outboundUrl);
+    await expect(handlers.metadata(ctx)).resolves.toMatchObject({ title: "年度复盘", author: "示例实验室" });
+    await handlers.summary(ctx);
+    const payload = JSON.parse(completeJson.mock.calls[0]![0].user);
+    expect(payload.evidenceBoundary.truncated).toBe(true);
+    expect(payload.temporaryPageText).toMatch(/年初计划.*省略.*年末更正/su);
+    expect(payload.temporaryPageText).not.toContain("读者留言");
+    expect(payload.temporaryPageText.length).toBeLessThanOrEqual(12_000);
+  });
+
+  it.each([false, true])("keeps only the note caption and a clean provider URL (legacy=%s)", async legacy => {
+    const outboundUrl = "https://www.xiaohongshu.com/explore/abc123?xsec_token=synthetic";
+    const {handlers, completeJson} = fixture('<div id="detail-desc">周六徒步八公里。</div><div class="comments-container">评论</div>', legacy, outboundUrl);
+    await handlers.summary({ ...context, source: "xiaohongshu", outboundUrl });
+    const payload = completeJson.mock.calls[0]![0].user;
+    expect(JSON.parse(payload).temporaryPageText).toBe("周六徒步八公里。");
+    expect(payload).not.toMatch(/xsec_token|synthetic|评论/u);
+  });
   it.each([
     ['<article><h1>Sign in to continue</h1><p>Please sign in to continue reading this article.</p><a href="/login">Sign in</a></article>', "login_required"],
     ['<article><h1>Subscribe to continue reading</h1><p>A subscription is required to read this article.</p><a href="/subscribe">Subscribe</a></article>', "access_denied"],

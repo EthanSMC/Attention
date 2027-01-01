@@ -1,0 +1,10 @@
+# Additional overlay for the owner card release. Keep both OAuth issuers.
+services:
+  web:
+    image: attention-production-web:owner-${OWNER_RELEASE:?missing owner release}
+    environment:
+      ATTENTION_OWNER_CARDS: "on"
+  compatibility:
+    image: attention-production-web:owner-${OWNER_RELEASE:?missing owner release}
+    environment:
+      ATTENTION_OWNER_CARDS: "on"

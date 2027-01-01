@@ -1,4 +1,5 @@
 import {
+  buildWechatArticleAccessUrl,
   buildXiaohongshuAccessUrl,
   classifyDouyin,
   classifyWechatOfficialArticle,
@@ -149,6 +150,20 @@ describe("WeChat official article adapter", () => {
         "https://mp.weixin.qq.com/s/public-article-slug?scene=1"
       )?.identityValue
     ).toBe("slug:public-article-slug");
+  });
+
+  it("bounds public WeChat sharing fields without adding tracking data to the identity", () => {
+    const identity = "https://mp.weixin.qq.com/s?__biz=fixture&mid=2&idx=1";
+    const signed = identity + "&sn=" + "b".repeat(32);
+    expect(buildWechatArticleAccessUrl(signed + "&scene=5&chksm=tracking&from=timeline#abc")).toBe(signed);
+    expect(buildWechatArticleAccessUrl(signed + "&mid=2")).toBe(identity);
+    expect(buildWechatArticleAccessUrl(signed + "&sn=other")).toBe(identity);
+    expect(buildWechatArticleAccessUrl(identity + "&sn=malformed")).toBe(identity);
+    expect(buildWechatArticleAccessUrl(signed.replace(".com/", ".com.example.org/"))).toBeNull();
+    expect(buildWechatArticleAccessUrl(signed.replace(".com/", ".com:4430/"))).toBeNull();
+    expect(buildWechatArticleAccessUrl("https://mp.weixin.qq.com/s/slug?sn=" + "c".repeat(32)))
+      .toBe("https://mp.weixin.qq.com/s/slug");
+    expect(identifyWechatOfficialArticle(signed)?.dedupeKey).toBe(identifyWechatOfficialArticle(identity)?.dedupeKey);
   });
 });
 

@@ -20,6 +20,25 @@ const collectedFormatter = new Intl.DateTimeFormat("zh-CN", {
 });
 
 function Summary({ content }: { content: PublicContent }) {
+  const note = content.reading;
+  if (note?.status === "media") {
+    return <p>作者没有附独立的文字说明，图片或视频请在原笔记中查看。</p>;
+  }
+  if (note?.status === "ready") {
+    return <p>{content.summary || "已核对作者文字，可打开原文查看。"}</p>;
+  }
+  if (note && !content.summary) {
+    const messages = {
+      pending: "收藏已保存，正在等待读取原文。",
+      reading: "正在核对原文，稍后刷新即可查看。",
+      needs_login: "来源网站需要重新登录，已暂停自动读取。",
+      verification: "来源网站需要验证，已暂停自动读取。",
+      blocked: "来源网站暂时限制访问，已暂停自动读取。",
+      unresolved: "未能核对原文，请使用原始分享链接。",
+      failed: "未取得完整文字，请查看原文。",
+    };
+    return <p className="summary-placeholder">{messages[note.status]}</p>;
+  }
   if (content.summaryStatus === "processing") {
     return <p className="summary-placeholder">摘要仍在补全，原文已可查看。</p>;
   }
@@ -57,9 +76,17 @@ export function ContentCardBody({
         </time>
       </div>
       <h2>{content.title}</h2>
-      <section aria-label="AI 生成摘要" className="ai-summary">
+      <section aria-label={content.reading ? "原文解析" : "AI 生成摘要"} className="ai-summary">
         <div className="ai-summary__label">
-          <EnrichmentBadge status={content.summaryStatus} />
+          {content.reading?.status === "ready" ? (
+            <span className="status-label status-label--ready">
+              {content.summary ? "原文要点" : "已读正文"} · {content.reading.characters} 字
+            </span>
+          ) : content.reading?.status === "media" ? (
+            <span className="status-label status-label--unavailable">图片或视频</span>
+          ) : content.reading && !content.summary ? (
+            <span className="status-label status-label--processing">原文解析</span>
+          ) : <EnrichmentBadge status={content.summaryStatus} />}
         </div>
         <Summary content={content} />
       </section>

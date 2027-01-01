@@ -1,0 +1,11 @@
+{"id":"docs.python.org/zh-cn/3/tutorial/controlflow.html","sha256":"93eba2630e7fc99eeb5fec663d3b01fdba2ab05aac70b57b54981762000fde15","missingBefore":[3,4],"missingFirst":[],"missingFinal":[],"noise":[]}
+{"id":"docs.python.org/zh-cn/3/tutorial/classes.html","sha256":"b7da980204fbe0222237998737841e1ce1b1671d395dcb250d748065adc2ba1b","missingBefore":[4],"missingFirst":[1],"missingFinal":[],"noise":[]}
+{"id":"docs.python.org/zh-cn/3/tutorial/datastructures.html","sha256":"23a2be9c77fdb755b31fbc1128bbb94101cbaf0812e02c1acd78d2913e79f854","missingBefore":[4],"missingFirst":[],"missingFinal":[],"noise":[]}
+{"id":"kubernetes.io/zh-cn/docs/concepts/services-networking/service/","sha256":"aad5d7eb5a343094578b5fa919833aaf6bb8a1362a19d02d5b047543599994a5","missingBefore":[2,3,4],"missingFirst":[],"missingFinal":[2],"noise":[]}
+{"id":"kubernetes.io/zh-cn/docs/concepts/configuration/manage-resources-containers/","sha256":"b87a74a1ad63e57ff35cd53390768da44c87957226a3c6cba3800181eb48d646","missingBefore":[],"missingFirst":[],"missingFinal":[],"noise":[]}
+{"id":"kubernetes.io/zh-cn/docs/concepts/scheduling-eviction/assign-pod-node/","sha256":"36467f5d1e4676561f0e4f648af9a55377fd3e0a38149def326a6713a20a6302","missingBefore":[],"missingFirst":[],"missingFinal":[],"noise":[]}
+{"id":"zh.wikipedia.org/zh-cn/%E9%BB%84%E6%B2%B3","sha256":"1bb792f70572a945d4b6a045e702c4256be0c122c95a3468e4c7b3f9af27a1bf","missingBefore":[0,4],"missingFirst":[0,4],"missingFinal":[],"noise":[]}
+{"id":"zh.wikipedia.org/zh-cn/%E9%95%BF%E5%9F%8E","sha256":"33556a398b501497c306322dbdcf07406fbd63f75c47be24290fa32ec75d51c4","missingBefore":[2,3,4],"missingFirst":[2,3,4],"missingFinal":[],"noise":[]}
+{"id":"www.gov.cn/zhengce/2021-10/08/content_5641289.htm","sha256":"f70b5c504780816e3256e955769e2069adcf36670f59a788fce7ea97f45d1701","missingBefore":[],"missingFirst":[],"missingFinal":[],"noise":[]}
+{"id":"www.gov.cn/zhengce/2021-10/27/content_5646697.htm","sha256":"6dfb8b4c0c4e0b1a68601605b0ed4c03dcc71ef1aaa13bc26687b51589b9b119","missingBefore":[],"missingFirst":[],"missingFinal":[],"noise":[]}
+{"id":"www.gov.cn/xinwen/2021-03/13/content_5592681.htm","sha256":"05ec86a252b9e4dd05d69524587d24c993bf337b49effdf311c3ea060059fa24","missingBefore":[1,2,3,4],"missingFirst":[1,2,3],"missingFinal":[1,2,3],"noise":[]}
